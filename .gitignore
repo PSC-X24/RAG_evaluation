@@ -1,0 +1,20 @@
+data/*/
+
+# Secrets
+.env
+.venv
+venv
+env
+
+# Editors
+.vscode/
+.cursor/
+.DS_Store
+
+# Cache directories
+.cache/
+cache/
+__pycache__/
+
+# Notebooks
+.ipynb_checkpoints

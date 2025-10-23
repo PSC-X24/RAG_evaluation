@@ -1,0 +1,32 @@
+paths:
+  data_dir: "data"                    # Directory containing datasets
+
+# Safety Configuration
+safety:
+  max_questions_per_dataset: 3        # Maximum questions to process per dataset (prevents high costs)
+  max_documents_per_dataset: 2        # Maximum documents to load per dataset (prevents high costs)
+  enable_safety_limits: true          # Enable safety limits (set to false to disable)
+
+rag:
+  default_chunk_size: 2048            # Default chunk size for document processing
+  default_model: "mistral-medium"     # Default Mistral model for generation
+  embedding_model: "mistral-embed"    # Model for text embeddings
+  max_retrieved_chunks: 2             # Maximum number of chunks to retrieve per question
+
+# RAG Implementations Configuration
+rags:
+  MistralRAG:
+    version: "1.0.0"
+    status: "production"
+    description: "Mistral AI API-based RAG"
+    enabled: true
+    supported_formats: [".pdf"]
+    top_k: 2
+
+# Metrics Configuration
+metrics:
+  retrieval:
+    enabled_metrics: ["precision", "recall", "f1", "ndcg", "mrr", "map", "hit_rate", "r_precision"]
+    output_format: "json"  # Options: json, csv
+    print_to_terminal: false
+    save_metrics: true  # Control whether metrics are saved to output directory

@@ -1,0 +1,10 @@
+tqdm
+datasets
+pydantic
+langchain_core
+rich
+pdfplumber
+faiss-cpu
+mistralai
+dotenv
+huggingface_hub
