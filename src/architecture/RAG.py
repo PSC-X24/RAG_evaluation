@@ -1,11 +1,11 @@
-from abc import ABC, abstractmethod
-
-from Chunking import Chunk, Chunker, DataFile
+from Chunking import Chunker, DataFile
 from IndexRetrieve import IndexerRetriever
 from Inference import Inference
 
+# TODO : add function to save database
 
-class RAG(ABC):
+
+class RAG:
   """Abstract base class for RAG: Chunk-Index-Retrieve."""
 
   chunker: Chunker
