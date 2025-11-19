@@ -114,6 +114,7 @@ class MistralRAG(RAG):
 
         self.chunk_size = 2048
         self.chunks = [text[i : i + self.chunk_size] for i in range(0, len(text), self.chunk_size)]
+        self.chunk_labels = [f"{filename}.{i}" for i in range(len(self.chunks))]
 
         self.create_index()
 
@@ -260,7 +261,8 @@ class MistralRAG(RAG):
         Answer:
         """
 
-        response = self.run_mistral(prompt)
+        # response = self.run_mistral(prompt)
+        response = ""
 
         ragAnswer = RagAnswer(answer=response, retrieved_chunks=retrieved_labels, k=top_k)
         return ragAnswer
