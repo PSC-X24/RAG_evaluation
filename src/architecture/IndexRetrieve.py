@@ -21,9 +21,11 @@ class IndexerRetriever(ABC):
   """Abstract base class for indexing and retrieving data."""
 
   database: Database
+  top_k: int
 
-  def __init__(self, database: Database):
+  def __init__(self, database: Database, top_k: int = 5):
     self.database = database
+    self.top_k = top_k
 
   @abstractmethod
   def index(self, chunks: list[Chunk]):

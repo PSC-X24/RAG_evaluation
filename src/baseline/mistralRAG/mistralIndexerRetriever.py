@@ -1,0 +1,114 @@
+"""FAISS-based Indexer & Retriever using Mistral embeddings.
+
+Ported and adapted from `mistralRAG.old.py` to conform to the
+`IndexerRetriever` architecture abstraction. Maintains an in-memory
+FAISS index plus a side list mapping indices back to `Chunk` objects.
+"""
+
+from __future__ import annotations
+
+from typing import List
+import numpy as np
+import faiss
+from mistralai import Mistral
+
+from src.architecture.IndexRetrieve import IndexerRetriever, Database
+from src.architecture.Chunking import Chunk
+from src.utils.config import get_config
+
+
+class InMemoryFaissDatabase(Database):
+    """Simple in-memory FAISS database implementing the Database interface."""
+
+    def __init__(self):
+        self.index = None  # faiss.IndexFlatL2
+        self.dimension = None
+        self._serialized_chunks: list[dict] = []  # store chunk metadata/content
+
+    def serialize(self) -> bytes:  # type: ignore[override]
+        # Minimal serialization: store embeddings matrix + chunk data sizes.
+        if self.index is None:
+            return b""
+        xb = self.index.reconstruct_n(0, self.index.ntotal)
+        arr = np.array(xb, dtype=np.float32)
+        header = np.array([arr.shape[0], arr.shape[1]], dtype=np.int32).tobytes()
+        chunk_blob = str(self._serialized_chunks).encode("utf-8")
+        return header + arr.tobytes() + b"||CHUNKS||" + chunk_blob
+
+    def deserialize(self, data: bytes):  # type: ignore[override]
+        if not data:
+            return
+        parts = data.split(b"||CHUNKS||")
+        emb_blob = parts[0]
+        chunk_blob = parts[1] if len(parts) > 1 else b"[]"
+        header = np.frombuffer(emb_blob[:8], dtype=np.int32)
+        n, d = header.tolist()
+        emb_data = np.frombuffer(emb_blob[8:], dtype=np.float32).reshape(n, d)
+        self.index = faiss.IndexFlatL2(d)
+        self.index.add(emb_data)
+        self.dimension = d
+        try:
+            import ast
+            self._serialized_chunks = ast.literal_eval(chunk_blob.decode("utf-8"))
+        except Exception:
+            self._serialized_chunks = []
+
+
+class MistralIndexerRetriever(IndexerRetriever):
+    embedding_batch_size: int
+
+    def __init__(self, api_key: str, top_k: int = 5):
+        super().__init__(InMemoryFaissDatabase())
+        config = get_config()
+        self.embedding_batch_size = config.get("api", {}).get("embedding_batch_size", 10)
+        self.client = Mistral(api_key=api_key)
+        self._stored_chunks: list[Chunk] = []
+        self.top_k = top_k
+
+    # Embedding helpers -------------------------------------------------
+    def get_text_embedding(self, input: str) -> List[float]:
+        resp = self.client.embeddings.create(model="mistral-embed", inputs=[input])
+        return resp.data[0].embedding
+
+    def get_text_embeddings_batch(self, inputs: List[str], batch_size: int | None = None) -> List[List[float]]:
+        if batch_size is None:
+            batch_size = self.embedding_batch_size
+        all_embeddings: List[List[float]] = []
+        for i in range(0, len(inputs), batch_size):
+            batch = inputs[i : i + batch_size]
+            try:
+                resp = self.client.embeddings.create(model="mistral-embed", inputs=batch)
+                all_embeddings.extend([d.embedding for d in resp.data])
+            except Exception:
+                all_embeddings.extend([[0.0] * 1024] * len(batch))
+        return all_embeddings
+
+    # Indexing -----------------------------------------------------------
+    def index(self, chunks: list[Chunk]):  # type: ignore[override]
+        if not chunks:
+            raise ValueError("No chunks provided to index.")
+        embeddings = self.get_text_embeddings_batch([c.get_content() for c in chunks])
+        arr = np.array(embeddings).astype("float32")
+        d = arr.shape[1]
+        if self.database.index is None:
+            self.database.index = faiss.IndexFlatL2(d)
+            self.database.dimension = d
+        self.database.index.add(arr)
+        self._stored_chunks.extend(chunks)
+        # For potential serialization
+        self.database._serialized_chunks.extend([
+            {"content": c.get_content(), "metadata": getattr(c, "metadata", {})} for c in chunks
+        ])
+
+    # Retrieval ----------------------------------------------------------
+    def retrieve(self, query: str) -> list[Chunk]:  # type: ignore[override]
+        if self.database.index is None or not self._stored_chunks:
+            return []
+        q_emb = self.get_text_embedding(query)
+        q_arr = np.array([q_emb], dtype="float32")
+        k = min(self.top_k, len(self._stored_chunks))
+        D, I = self.database.index.search(q_arr, k)
+        unique_indices = list(dict.fromkeys(I[0].tolist()))
+        return [self._stored_chunks[i] for i in unique_indices]
+
+__all__ = ["MistralIndexerRetriever", "InMemoryFaissDatabase"]

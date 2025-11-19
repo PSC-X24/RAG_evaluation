@@ -8,6 +8,7 @@ from Inference import Inference
 class RAG:
   """Abstract base class for RAG: Chunk-Index-Retrieve."""
 
+  Metadata: dict
   chunker: Chunker
   indexer_retriever: IndexerRetriever
   inference: Inference
