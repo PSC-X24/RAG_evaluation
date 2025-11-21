@@ -3,78 +3,140 @@
 This adapts logic from the legacy `mistralRAG.old.py` where documents
 were split either by pages (if provided) or by fixed-size character windows.
 
-We map existing `Document` objects (from `src.classes`) into the
-architecture abstraction `DataFile`/`Chunk` to keep the layering clean.
+Takes a list of SourceDocument objects and returns a list of ChunkedDocument objects.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
-from src.architecture.Chunking import Chunker, DataFile, Chunk
-from src.classes import Document
-
-
-@dataclass
-class TextDataFile(DataFile):
-	filename: str
-	metadata: dict
-	content: str
-
-
-@dataclass
-class TextChunk(Chunk):
-	content: str
-	metadata: dict
+from src.architecture.chunking import Chunker
+from src.models.document import SourceDocument, TextChunk, ChunkedDocument
 
 
 class BaselineChunker(Chunker):
-	"""Concrete chunker using fixed-size character windows.
+    """Concrete chunker using fixed-size character windows.
 
-	- If a document has `pages_content`, each page is chunked separately.
-	- Otherwise, the full `complete_content` is chunked.
-	"""
+    - If a document has `pages_content`, each page is chunked separately.
+    - Otherwise, the full `complete_content` is chunked.
+    - Returns a list of ChunkedDocument objects, each containing TextChunk objects.
+    """
 
-	def __init__(self, chunk_size: int = 2048):
-		self.chunk_size = chunk_size
+    def __init__(self, chunk_size: int = 256):
+        """Initialize the baseline chunker.
 
-	def _chunk_text(self, text: str, base_meta: dict) -> List[TextChunk]:
-		chunks: List[TextChunk] = []
-		for i in range(0, len(text), self.chunk_size):
-			part = text[i : i + self.chunk_size]
-			if part.strip():
-				chunk_meta = dict(base_meta)
-				chunk_meta["offset_start"] = i
-				chunk_meta["offset_end"] = i + len(part)
-				chunks.append(TextChunk(content=part, metadata=chunk_meta))
-		return chunks
+        Args:
+                chunk_size: Size of each chunk in characters.
+        """
+        self.chunk_size = chunk_size
 
-	def chunk(self, data: list[DataFile]) -> list[Chunk]:  # type: ignore[override]
-		out: List[Chunk] = []
-		for df in data:
-			# Accept already wrapped TextDataFile or wrap a Document
-			if isinstance(df, TextDataFile):
-				out.extend(self._chunk_text(df.content, df.metadata))
-			elif isinstance(df, Document):  # direct Document usage
-				base_meta = {"document_id": df.id, "title": df.title}
-				if df.pages_content:
-					for page_idx, page_text in enumerate(df.pages_content):
-						page_meta = dict(base_meta)
-						page_meta["page_number"] = page_idx + 1
-						out.extend(self._chunk_text(page_text, page_meta))
-				else:
-					out.extend(self._chunk_text(df.complete_content, base_meta))
-			else:
-				# Fallback: attempt generic attribute access
-				content = getattr(df, "content", "")
-				meta = getattr(df, "metadata", {})
-				if content:
-					out.extend(self._chunk_text(content, meta))
-		return out
+    def _chunk_text(
+        self,
+        text: str,
+        base_meta: dict,
+        document_id: Optional[int] = None,
+        document_title: Optional[str] = None,
+        page_span: Optional[List[int]] = None,
+    ) -> List[TextChunk]:
+        """Chunk text into fixed-size TextChunk objects.
+
+        Args:
+                text: Text content to chunk.
+                base_meta: Base metadata to include in each chunk.
+                document_id: Optional document ID for evaluation.
+                document_title: Optional document title for evaluation.
+                page_span: Optional page span for evaluation.
+
+        Returns:
+                List of TextChunk objects.
+        """
+        chunks: List[TextChunk] = []
+        for i in range(0, len(text), self.chunk_size):
+            part = text[i : i + self.chunk_size]
+            if part.strip():
+                chunk_meta = dict(base_meta)
+                chunk_meta["offset_start"] = i
+                chunk_meta["offset_end"] = i + len(part)
+                chunks.append(
+                    TextChunk(
+                        content=part,
+                        metadata=chunk_meta,
+                        document_id=document_id,
+                        document_title=document_title,
+                        page_span=page_span,
+                    )
+                )
+        return chunks
+
+    def _chunk_datafile(self, data_file: SourceDocument) -> ChunkedDocument:
+        """Chunk a single SourceDocument into a ChunkedDocument.
+
+        Args:
+                data_file: The SourceDocument to chunk.
+
+        Returns:
+                ChunkedDocument containing all chunks from the SourceDocument.
+        """
+        chunks: List[TextChunk] = []
+
+        if isinstance(data_file, SourceDocument):
+            base_meta = {"title": data_file.title}
+            base_meta.update(data_file.metadata)
+
+            if data_file.pages_content:
+                # Chunk each page separately
+                for page_idx, page_text in enumerate(data_file.pages_content):
+                    page_meta = dict(base_meta)
+                    page_meta["page_number"] = page_idx + 1
+                    page_chunks = self._chunk_text(
+                        page_text,
+                        page_meta,
+                        document_id=data_file.id,
+                        document_title=data_file.title,
+                        page_span=[page_idx + 1],
+                    )
+                    chunks.extend(page_chunks)
+            else:
+                # Chunk full content
+                content_chunks = self._chunk_text(
+                    data_file.complete_content,
+                    base_meta,
+                    document_id=data_file.id,
+                    document_title=data_file.title,
+                )
+                chunks.extend(content_chunks)
+        else:
+            # Fallback: attempt generic attribute access
+            content = getattr(
+                data_file, "complete_content", getattr(data_file, "content", "")
+            )
+            meta = getattr(data_file, "metadata", {})
+            # Try to extract document_id and document_title from fallback object
+            document_id = getattr(data_file, "id", None)
+            document_title = getattr(data_file, "title", getattr(data_file, "filename", None))
+            if content:
+                chunks = self._chunk_text(
+                    content,
+                    meta,
+                    document_id=document_id,
+                    document_title=document_title,
+                )
+
+        document_metadata = getattr(data_file, "metadata", {})
+        return ChunkedDocument(chunks=chunks, metadata=document_metadata)
+
+    def chunk(self, data: List[SourceDocument]) -> List[ChunkedDocument]:
+        """Chunk a list of SourceDocument objects into a list of ChunkedDocument objects.
+
+        Args:
+                data: List of SourceDocument objects to chunk (can be a single element).
+
+        Returns:
+                List of ChunkedDocument objects, each containing chunks from one SourceDocument.
+        """
+        return [self._chunk_datafile(data_file) for data_file in data]
+
 
 __all__ = [
-	"BaselineChunker",
-	"TextDataFile",
-	"TextChunk",
+    "BaselineChunker",
 ]

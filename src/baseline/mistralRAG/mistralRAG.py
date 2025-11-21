@@ -8,15 +8,13 @@ the legacy `mistralRAG.old.py` implementation.
 from __future__ import annotations
 
 import os
-from typing import List
+from dotenv import load_dotenv
 
-from src.architecture.RAG import RAG 
+from src.architecture.rag import RAG
 from src.baseline.mistralRAG.baselineChunker import BaselineChunker
 from src.baseline.mistralRAG.mistralIndexerRetriever import MistralIndexerRetriever
 from src.baseline.mistralRAG.mistralInference import MistralInference
 from src.datasets.datasets import load_documents_from_dataset
-from src.classes import RagDataset, RagDatasetAnswers, RagDatasetAnswer, RagQuestion, RagAnswer
-from datetime import datetime
 
 
 class MistralRAG(RAG):
@@ -26,7 +24,11 @@ class MistralRAG(RAG):
         "version": "1.0.0",
     }
 
-    def __init__(self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"):
+    def __init__(
+        self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"
+    ):
+        load_dotenv()
+
         if "MISTRAL_API_KEY" not in os.environ:
             raise ValueError(
                 "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."

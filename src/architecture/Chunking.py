@@ -1,38 +1,26 @@
 from abc import ABC, abstractmethod
+from typing import List
+from src.models.document import SourceDocument, ChunkedDocument, Chunk
 
-from numpy import array
-
-# TODO : Define a good base for DataFile type
-# TODO : Define a good base for "metadata" dict
-
-
-class DataFile(ABC):
-  """Abstract base class for data."""
-
-  filename: str
-  metadata: dict
-
-
-class Chunk(ABC):
-  """Abstract base class for a data chunk."""
-
-  content: str
-  metadata: dict
-
-  def get_content(self) -> str:
-    """Returns the content of the chunk."""
-    return self.content
+# Re-export Chunk for architecture layer compatibility
+__all__ = ["Chunker", "Chunk", "SourceDocument", "ChunkedDocument"]
 
 
 class Chunker(ABC):
-  """Abstract base class for chunking data."""
+    """Abstract base class for chunking data.
 
-  @abstractmethod
-  def chunk(self, data: list[DataFile]) -> list[Chunk]:
-    """Splits the input data into chunks.
-
-    Args:
-        data: The input data to be chunked.
-
+    A Chunker takes a list of SourceDocument objects and produces a list of
+    ChunkedDocument objects, each containing a collection of Chunks.
     """
-    pass
+
+    @abstractmethod
+    def chunk(self, data: List[SourceDocument]) -> List[ChunkedDocument]:
+        """Splits the input data files into chunks.
+
+        Args:
+            data: List of SourceDocument objects to be chunked (can be a single element).
+
+        Returns:
+            List of ChunkedDocument objects, each containing a collection of Chunks.
+        """
+        pass

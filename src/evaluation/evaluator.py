@@ -4,13 +4,14 @@ Evaluator for retrieval metrics on RagDatasetAnswers.
 """
 
 from typing import List, Union
-from src.classes import (
+from src.models import (
     RagDatasetAnswers,
     RagDatasetAnswer,
     RagDatasetResults,
     RagAnswer,
     Scores,
 )
+
 from .metrics import (
     precision_at_k,
     recall_at_k,
@@ -33,7 +34,6 @@ class RetrievalMetricsEvaluator:
 
     Attributes:
         enabled_metrics (List[str]): List of metric names to calculate
-        config (Dict[str, Any]): Configuration dictionary for metrics
 
     Example:
         >>> evaluator = RetrievalMetricsEvaluator()
@@ -86,7 +86,9 @@ class RetrievalMetricsEvaluator:
             scores = self._evaluate_single_answer(ans)
             ans.scores = scores
 
-    def _evaluate_single_answer(self, ans: Union[RagDatasetAnswer, RagAnswer]) -> Scores:
+    def _evaluate_single_answer(
+        self, ans: Union[RagDatasetAnswer, RagAnswer]
+    ) -> Scores:
         """Evaluate metrics for a single answer and update scores in-place."""
         # Handle missing or empty retrieved_chunks and relevant_chunks
         retrieved = getattr(ans, "retrieved_chunks", []) or []
@@ -133,18 +135,20 @@ def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers) -> None:
     Each answer's k value (number of chunks that were supposed to be retrieved) is used for metrics calculation.
     Saving is controlled by the matrix runner, not this function.
     """
-    from src.utils.config import get_config
-
-    config = get_config()
-    metrics_cfg = config.get("metrics", {}).get("retrieval", {})
-    enabled_metrics = metrics_cfg.get(
-        "enabled_metrics",
-        ["precision", "recall", "f1", "ndcg", "mrr", "map", "hit_rate", "r_precision"],
-    )
-    print_results = metrics_cfg.get("print_to_terminal", True)  # Use 'print_to_terminal' to match config
-
+    enabled_metrics = [
+        "precision",
+        "recall",
+        "f1",
+        "ndcg",
+        "mrr",
+        "map",
+        "hit_rate",
+        "r_precision",
+    ]
     evaluator = RetrievalMetricsEvaluator(metrics=enabled_metrics)
     evaluator.evaluate(dataset_answers)
+
+    print_results = False  # TODO: SET THIS USING VERBOSE
 
     if print_results:
         # Convert to old format for display compatibility
@@ -160,27 +164,29 @@ def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers) -> None:
         for m in summary:
             summary[m] = summary[m] / n if n > 0 else 0.0
 
-        display_data = {
-            "summary": summary,
-            "per_question": {
-                qid: {
-                    "precision": ans.scores.precision if ans.scores else 0.0,
-                    "recall": ans.scores.recall if ans.scores else 0.0,
-                    "f1": ans.scores.f1 if ans.scores else 0.0,
-                    "ndcg": ans.scores.ndcg if ans.scores else 0.0,
-                    "mrr": ans.scores.mrr if ans.scores else 0.0,
-                    "map": ans.scores.map if ans.scores else 0.0,
-                    "hit_rate": ans.scores.hit_rate if ans.scores else 0.0,
-                    "r_precision": ans.scores.r_precision if ans.scores else 0.0,
-                }
-                for qid, ans in dataset_answers.answers.items()
-            },
-        }
+        # display_data = {
+        #     "summary": summary,
+        #     "per_question": {
+        #         qid: {
+        #             "precision": ans.scores.precision if ans.scores else 0.0,
+        #             "recall": ans.scores.recall if ans.scores else 0.0,
+        #             "f1": ans.scores.f1 if ans.scores else 0.0,
+        #             "ndcg": ans.scores.ndcg if ans.scores else 0.0,
+        #             "mrr": ans.scores.mrr if ans.scores else 0.0,
+        #             "map": ans.scores.map if ans.scores else 0.0,
+        #             "hit_rate": ans.scores.hit_rate if ans.scores else 0.0,
+        #             "r_precision": ans.scores.r_precision if ans.scores else 0.0,
+        #         }
+        #         for qid, ans in dataset_answers.answers.items()
+        #     },
+        # }
         # Print metrics summary to terminal
         print("Summary of Retrieval Metrics:")
         for metric_name, value in summary.items():
             # Show integers as integers, floats with 3 decimal places
-            if isinstance(value, int) or (isinstance(value, float) and value.is_integer()):
+            if isinstance(value, int) or (
+                isinstance(value, float) and value.is_integer()
+            ):
                 print(f"{metric_name}: {int(value)}")
             else:
                 print(f"{metric_name}: {value:.3f}")

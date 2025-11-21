@@ -1,4 +1,6 @@
-from src.classes import RAG, RagQuestion, RagAnswer, RagDataset, RagDatasetAnswers
+from src.architecture.RAG import RAG
+from src.models import RagQuestion, RagAnswer, RagDataset, RagDatasetAnswers
+
 
 class E2Graph(RAG):
     name: str = "E2Graph"

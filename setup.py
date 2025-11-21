@@ -14,8 +14,10 @@ long_description = (this_directory / "README.md").read_text()
 requirements = []
 requirements_file = this_directory / "requirements.txt"
 if requirements_file.exists():
-    with open(requirements_file, 'r') as f:
-        requirements = [line.strip() for line in f if line.strip() and not line.startswith('#')]
+    with open(requirements_file, "r") as f:
+        requirements = [
+            line.strip() for line in f if line.strip() and not line.startswith("#")
+        ]
 
 setup(
     name="rag-evaluation",
