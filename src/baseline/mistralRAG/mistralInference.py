@@ -3,6 +3,7 @@
 Adapted from the legacy logic in `mistralRAG.old.py` where a prompt is
 constructed from retrieved chunks and sent to the Mistral API.
 """
+
 from __future__ import annotations
 
 import os
@@ -18,6 +19,7 @@ from src.classes import RateLimiter
 
 load_dotenv()
 api_key = os.getenv("MISTRAL_API_KEY")
+
 
 class MistralInference(Inference):
     def __init__(

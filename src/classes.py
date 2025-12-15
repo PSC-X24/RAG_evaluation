@@ -4,15 +4,15 @@ from typing import Any, List, Dict, Optional
 try:
     from typing import override  # type: ignore[attr-defined]
 except ImportError:
+
     def override(func):
         """Fallback decorator when typing.override is unavailable."""
         return func
+
+
 from pydantic import BaseModel
 from abc import ABC, abstractmethod
 from datetime import datetime
-from enum import Enum
-from dataclasses import dataclass
-import json, re, ast, requests
 import time
 
 import langchain_core.documents
@@ -48,8 +48,6 @@ class RateLimiter:
             self.last_call_time = time.time()
 
 
-
-
 class Scores(BaseModel):
     """Scores for retrieval metrics."""
 
@@ -70,8 +68,12 @@ class RagAnswer(BaseModel):
     """Elementary RAG answer to a question"""
 
     answer: str  # raw answer
-    retrieved_chunks: List[str]  # chunks retrieved by a RAG pipeline for a given question
-    k: Optional[int] = None  # number of chunks that were supposed to be retrieved (top_k parameter)
+    retrieved_chunks: List[
+        str
+    ]  # chunks retrieved by a RAG pipeline for a given question
+    k: Optional[int] = (
+        None  # number of chunks that were supposed to be retrieved (top_k parameter)
+    )
     scores: Optional[Scores] = None  # optional retrieval metrics scores
 
     def __str__(self) -> str:
@@ -81,7 +83,9 @@ class RagAnswer(BaseModel):
         return out
 
     def __repr__(self) -> str:
-        return f"RagAnswer(answer={self.answer}, retrieved_chunks={self.retrieved_chunks})"
+        return (
+            f"RagAnswer(answer={self.answer}, retrieved_chunks={self.retrieved_chunks})"
+        )
 
     def to_json(self) -> Dict[str, Any]:
         """Convert to JSON-serializable dictionary."""
@@ -181,7 +185,9 @@ class RagDatasetQuestion(RagQuestion):
     context: str  # context that was used to generate the question
     question: str  # question generated from context
     answer: str  # expected answer to the question based on the context
-    relevant_chunks: List[str]  # list of the relevant chunks expected to be retrieved for that question.
+    relevant_chunks: List[
+        str
+    ]  # list of the relevant chunks expected to be retrieved for that question.
     validation_scores: ValidationScores
 
     def to_json(self) -> Dict[str, Any]:
@@ -218,7 +224,9 @@ class RagDatasetAnswer(RagAnswer):
     question_id: str  # the id of the question that was asked
     answer: str  # answer to the question_id from dataset
     retrieved_chunks: List[str]  # the chunks retrieved from a RAG
-    relevant_chunks: List[str] = []  # expected relevant chunks for this question (from dataset)
+    relevant_chunks: List[
+        str
+    ] = []  # expected relevant chunks for this question (from dataset)
 
     def to_json(self) -> Dict[str, Any]:
         """Convert to JSON-serializable dictionary."""
@@ -270,7 +278,10 @@ class RagDatasetAnswers(BaseModel):
         return cls(
             dataset_name=data["dataset_name"],
             timestamp=data["timestamp"],
-            answers={qid: RagDatasetAnswer.from_json(answer_data) for qid, answer_data in data["answers"].items()},
+            answers={
+                qid: RagDatasetAnswer.from_json(answer_data)
+                for qid, answer_data in data["answers"].items()
+            },
         )
 
 
@@ -290,7 +301,10 @@ class RagDatasetResults(BaseModel):
             "version": self.version,
             "creation_date": self.creation_date,
             "last_update": self.last_update,
-            "datasets": {dataset_name: dataset_answers.to_json() for dataset_name, dataset_answers in self.datasets.items()},
+            "datasets": {
+                dataset_name: dataset_answers.to_json()
+                for dataset_name, dataset_answers in self.datasets.items()
+            },
         }
 
     @classmethod
@@ -301,7 +315,10 @@ class RagDatasetResults(BaseModel):
             version=data["version"],
             creation_date=data["creation_date"],
             last_update=data["last_update"],
-            datasets={dataset_name: RagDatasetAnswers.from_json(dataset_data) for dataset_name, dataset_data in data["datasets"].items()},
+            datasets={
+                dataset_name: RagDatasetAnswers.from_json(dataset_data)
+                for dataset_name, dataset_data in data["datasets"].items()
+            },
         )
 
 
@@ -344,7 +361,9 @@ class RagDataset(BaseModel):
         idx = random.sample(list(self.questions.keys()), k=k)
         return [self.questions[qid] for qid in idx]
 
-    def get_question(self, question_id: str, default: Any = None) -> "RagDatasetQuestion":
+    def get_question(
+        self, question_id: str, default: Any = None
+    ) -> "RagDatasetQuestion":
         """Retrieve a question by its ID using the .get() method.
 
         Args:
@@ -367,7 +386,9 @@ class RagDataset(BaseModel):
             "reviewed_by_human": self.reviewed_by_human,
             "total_questions": self.total_questions,
             "lang": self.lang,
-            "questions": {qid: question.to_json() for qid, question in self.questions.items()},
+            "questions": {
+                qid: question.to_json() for qid, question in self.questions.items()
+            },
         }
 
     @classmethod
@@ -382,7 +403,10 @@ class RagDataset(BaseModel):
             reviewed_by_human=data["reviewed_by_human"],
             total_questions=data["total_questions"],
             lang=data.get("lang", "en"),
-            questions={qid: RagDatasetQuestion.from_json(question_data) for qid, question_data in data["questions"].items()},
+            questions={
+                qid: RagDatasetQuestion.from_json(question_data)
+                for qid, question_data in data["questions"].items()
+            },
         )
 
 
@@ -410,9 +434,9 @@ class Document(BaseModel):
 
         document = langchain_core.documents.Document(
             page_content=self.complete_content,
-            metadata={"id": self.id,"context": self.description, "title" : self.title}
+            metadata={"id": self.id, "context": self.description, "title": self.title},
         )
-        
+
         return document
 
 
@@ -454,8 +478,12 @@ class DocumentChunk(BaseModel):
         Example: ["1.2", "6.6"] or ["5.0"] if no page number.
         """
         if self.page_numbers:
-            return [f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_numbers)]
-        return [f"{self.document_id}.0"]  # page 0 by default, representing the whole document
+            return [
+                f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_numbers)
+            ]
+        return [
+            f"{self.document_id}.0"
+        ]  # page 0 by default, representing the whole document
 
     def chunk_document(document: Document) -> list:
         """
@@ -464,7 +492,7 @@ class DocumentChunk(BaseModel):
         try:
             res = [
                 DocumentChunk(
-                    id=f"{document.id}.{i+1}",  # Doc_id.Page format for evaluation
+                    id=f"{document.id}.{i + 1}",  # Doc_id.Page format for evaluation
                     document_id=document.id,
                     document_title=document.title,
                     type="text",
@@ -476,7 +504,7 @@ class DocumentChunk(BaseModel):
 
             return res
 
-        except Exception as e:
+        except Exception:
             raise
 
     def cast_to_langchain(self):
@@ -485,8 +513,8 @@ class DocumentChunk(BaseModel):
         """
 
         document = langchain_core.documents.Document(
-            page_content=self.text_content, 
-            metadata={"id": self.id, "context": self.context_description}
+            page_content=self.text_content,
+            metadata={"id": self.id, "context": self.context_description},
         )
 
         return document
@@ -529,7 +557,9 @@ class RAG(ABC):
         """Responds to every question in the dataset"""
         raise NotImplementedError
 
-    def run_multiple_datasets(self, dataset_names: List[str], save_results: bool = True) -> "RagDatasetResults":
+    def run_multiple_datasets(
+        self, dataset_names: List[str], save_results: bool = True
+    ) -> "RagDatasetResults":
         """
         Run RAG evaluation on multiple datasets and optionally save results.
         This method can be shared across all RAG implementations.
@@ -542,10 +572,7 @@ class RAG(ABC):
             RagDatasetResults: Combined results from all datasets
         """
         from src.datasets.datasets import load_dataset
-        from src.utils.config import get_config
         from datetime import datetime
-
-        config = get_config()
         all_results = {}
 
         for dataset_name in dataset_names:
@@ -568,7 +595,7 @@ class RAG(ABC):
 
                 all_results[dataset_name] = dataset_answers
 
-            except Exception as e:
+            except Exception:
                 continue
 
         # Create combined results

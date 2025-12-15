@@ -17,7 +17,7 @@ from src.baseline.mistralRAG.baselineChunker import BaselineChunker
 from src.baseline.mistralRAG.mistralIndexerRetriever import MistralIndexerRetriever
 from src.baseline.mistralRAG.mistralInference import MistralInference
 from src.datasets.datasets import load_documents_from_dataset
-from src.classes import Document, RagDataset, RagDatasetAnswers, RagDatasetAnswer, RagQuestion, RagAnswer
+from src.classes import Document
 from datetime import datetime
 
 
