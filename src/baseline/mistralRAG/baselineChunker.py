@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from src.architecture.chunking import Chunker
+from src.architecture.Chunking import Chunker
 from src.models.document import SourceDocument, TextChunk, ChunkedDocument
 
 

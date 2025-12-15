@@ -10,11 +10,15 @@ from __future__ import annotations
 import os
 from dotenv import load_dotenv
 
-from src.architecture.rag import RAG
+from pathlib import Path
+
+from src.architecture.RAG import RAG
 from src.baseline.mistralRAG.baselineChunker import BaselineChunker
 from src.baseline.mistralRAG.mistralIndexerRetriever import MistralIndexerRetriever
 from src.baseline.mistralRAG.mistralInference import MistralInference
 from src.datasets.datasets import load_documents_from_dataset
+from src.classes import Document, RagDataset, RagDatasetAnswers, RagDatasetAnswer, RagQuestion, RagAnswer
+from datetime import datetime
 
 
 class MistralRAG(RAG):
@@ -28,12 +32,12 @@ class MistralRAG(RAG):
         self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"
     ):
         load_dotenv()
+        api_key = os.getenv("MISTRAL_API_KEY")
 
-        if "MISTRAL_API_KEY" not in os.environ:
+        if not api_key:
             raise ValueError(
                 "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
             )
-        api_key = os.environ["MISTRAL_API_KEY"]
         chunker = BaselineChunker(chunk_size=chunk_size)
         indexer = MistralIndexerRetriever(api_key=api_key, top_k=top_k)
         inference = MistralInference(api_key=api_key, model=model)
@@ -51,3 +55,38 @@ class MistralRAG(RAG):
 
 
 __all__ = ["MistralRAG"]
+
+if __name__ == "__main__":
+    # Example usage
+    rag = MistralRAG(chunk_size=2048, top_k=5, model="mistral-medium")
+    start_time = datetime.now()
+    try:
+        rag.create_index_from_dataset("financeQA")
+    except (FileNotFoundError, ValueError):
+        dummy_path = Path("tests/dummy_data.txt")
+        if dummy_path.exists():
+            dummy_text = dummy_path.read_text(encoding="utf-8")
+            fallback_source = str(dummy_path)
+        else:
+            dummy_text = (
+                "The solar system consists of the Sun and the celestial bodies that orbit it,"
+                " including planets, their moons, and smaller objects like asteroids and comets."
+            )
+            fallback_source = "inline default text"
+        fallback_doc = Document(
+            id=0,
+            title=dummy_path.stem,
+            extension=dummy_path.suffix or ".txt",
+            complete_content=dummy_text,
+            description="Fallback dummy document for local runs",
+            labels=[],
+            pages_content=[dummy_text],
+        )
+        rag.initialize_from_documents([fallback_doc])
+        print(f"Loaded fallback document from {fallback_source} for indexing.")
+    end_time = datetime.now()
+    print(f"Indexing completed in {end_time - start_time}")
+
+    question = "What is the main topic of the documents?"
+    answer = rag.answer_question(question)
+    print(f"Q: {question}\nA: {answer}")

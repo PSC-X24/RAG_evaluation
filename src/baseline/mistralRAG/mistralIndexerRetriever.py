@@ -12,8 +12,8 @@ import numpy as np
 import faiss
 from mistralai import Mistral
 
-from src.architecture.index_retrieve import IndexerRetriever, Database
-from src.architecture.chunking import Chunk
+from src.architecture.IndexRetrieve import IndexerRetriever, Database
+from src.architecture.Chunking import Chunk
 
 
 class InMemoryFaissDatabase(Database):

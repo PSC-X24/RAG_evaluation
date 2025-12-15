@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 
-from .chunking import Chunk
+from .Chunking import Chunk
 
 # TODO improve the class
 
