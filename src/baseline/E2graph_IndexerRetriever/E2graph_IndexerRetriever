@@ -1,135 +1,133 @@
-
-from src.architecture.index_retrieve import IndexerRetriever, Database
 from build_summary_tree import build_tree, load_cache_summary
-from transformers import pipeline, AutoTokenizer
+from query import Retriever
+from transformers import AutoTokenizer, pipeline
+
+from src.architecture.Chunking import Chunk
+from src.architecture.index_retrieve import Database, IndexerRetriever
 
 
 class Summary_tree(Database):
-    """A summary tree database structure for storing and retrieving chunks."""
-    tree: dict = None # The summary tree structure, with
-    # leaf key in the format of "leaf_{i}"
-    # key format for summaries: summary_{level}_{i}
+  """A summary tree database structure for storing and retrieving chunks."""
 
-    def build_tree(self, text_chunks:List[str], llm:pipeline,
-               tokenizer:AutoTokenizer, length:int, overlap:int, merge_num:int):
-        
-        self.tree =  build_tree(text_chunks, llm, "./cache",
-               tokenizer, length, overlap, merge_num, "en")
+  tree: dict = None  # The summary tree structure, with
+  # leaf key in the format of "leaf_{i}"
+  # key format for summaries: summary_{level}_{i}
 
-    def serialize(self) -> bytes:
-        """Serializes the database to a savable binary format."""
-        pass
+  def build_tree(
+    self, text_chunks: list[str], llm: pipeline, tokenizer: AutoTokenizer, length: int, overlap: int, merge_num: int
+  ):
+    self.tree = build_tree(text_chunks, llm, "./cache", tokenizer, length, overlap, merge_num, "en")
 
-    def deserialize(self, data: bytes):
-        """Deserializes the database from a binary format."""
-        pass
+  def serialize(self) -> bytes:
+    """Serializes the database to a savable binary format."""
+    pass
+
+  def deserialize(self, data: bytes):
+    """Deserializes the database from a binary format."""
+    pass
 
 
 class entity_graph(Database):
-    """Graph with undirected weighted edge between any two entities that co-occur within the
-same sentence, where the edge weight reflects their sentence-level co-occurrence frequency."""
+  """Graph with undirected weighted edge between any two entities that co-occur within the
+  same sentence, where the edge weight reflects their sentence-level co-occurrence frequency.
+  """
 
-    def serialize(self) -> bytes:
-        """Serializes the database to a savable binary format."""
-        pass
+  def serialize(self) -> bytes:
+    """Serializes the database to a savable binary format."""
+    pass
 
-    def deserialize(self, data: bytes):
-        """Deserializes the database from a binary format."""
-        pass
+  def deserialize(self, data: bytes):
+    """Deserializes the database from a binary format."""
+    pass
 
 
 class entity_to_chunk(Database):
-    """maps each entity to the set of chunks where it appears."""
+  """maps each entity to the set of chunks where it appears."""
 
-    def serialize(self) -> bytes:
-        """Serializes the database to a savable binary format."""
-        pass
+  def serialize(self) -> bytes:
+    """Serializes the database to a savable binary format."""
+    pass
 
-    def deserialize(self, data: bytes):
-        """Deserializes the database from a binary format."""
-        pass
+  def deserialize(self, data: bytes):
+    """Deserializes the database from a binary format."""
+    pass
+
 
 class chunk_to_entity(Database):
-    """records the entities extracted from each chunk."""
+  """records the entities extracted from each chunk."""
 
-    def serialize(self) -> bytes:
-        """Serializes the database to a savable binary format."""
-        pass
+  def serialize(self) -> bytes:
+    """Serializes the database to a savable binary format."""
+    pass
 
-    def deserialize(self, data: bytes):
-        """Deserializes the database from a binary format."""
-        pass
-
+  def deserialize(self, data: bytes):
+    """Deserializes the database from a binary format."""
+    pass
 
 
 class E2Graph_database(Database):
-    """Combine all the databases needed for E2graph IndexerRetriever."""
+  """Combine all the databases needed for E2graph IndexerRetriever."""
 
+  def __init__(
+    self,
+    summary_tree: Summary_tree,
+    entity_graph: entity_graph,
+    entity_to_chunk: entity_to_chunk,
+    chunk_to_entity: chunk_to_entity,
+  ):
+    self.summary_tree = summary_tree
+    self.entity_graph = entity_graph
+    self.entity_to_chunk = entity_to_chunk
+    self.chunk_to_entity = chunk_to_entity
 
-    def __init__(self, 
-                 summary_tree: Summary_tree,
-                 entity_graph: entity_graph,
-                 entity_to_chunk: entity_to_chunk,
-                 chunk_to_entity: chunk_to_entity):
-        self.summary_tree = summary_tree
-        self.entity_graph = entity_graph
-        self.entity_to_chunk = entity_to_chunk
-        self.chunk_to_entity = chunk_to_entity
+  def build_database(
+    self, text_chunks: List[str], llm: pipeline, tokenizer: AutoTokenizer, length: int, overlap: int, merge_num: int
+  ):
+    self.summary_tree.build_tree(text_chunks, llm, tokenizer, length, overlap, merge_num)
 
-    def build_database(self, 
-                       text_chunks:List[str], llm:pipeline,
-                          tokenizer:AutoTokenizer, length:int, overlap:int, merge_num:int):
-        self.summary_tree.build_tree(text_chunks, llm,
-               tokenizer, length, overlap, merge_num)
-        
+  def serialize(self) -> bytes:
+    """Serializes the database to a savable binary format."""
+    pass
 
-    def serialize(self) -> bytes:
-        """Serializes the database to a savable binary format."""
-        pass
-
-    def deserialize(self, data: bytes):
-        """Deserializes the database from a binary format."""
-        pass
-
+  def deserialize(self, data: bytes):
+    """Deserializes the database from a binary format."""
+    pass
 
 
 class E2_graph_IndexerRetriever(IndexerRetriever):
-    """Abstract base class for indexing and retrieving data."""
+  """Abstract base class for indexing and retrieving data."""
 
-    database: Database
-    top_k: int
+  def __init__(self, database: Database):
+    self.database = database
+    self.retriever = Retriever()  # TODO fill in the correct parameters
 
-    def __init__(self, database: Database, top_k: int = 5):
-        self.database = database
-        self.top_k = top_k
+  def index(self, chunks: list[Chunk]):
+    """Adds the input chunks into its own database.
 
-    def index(self, chunks: list[Chunk]):
-        """Adds the input chunks into its own database.
+    Args:
+        chunks: The input chunks to be indexed.
 
-        Args:
-            chunks: The input chunks to be indexed.
+    """
+    raise NotImplementedError
 
-        """
-        raise NotImplementedError
-        
+  def load_database(self, data: bytes):
+    """Loads the database from serialized data.
 
-    def load_database(self, data: bytes):
-        """Loads the database from serialized data.
+    Args:
+        data: The serialized database data.
 
-        Args:
-            data: The serialized database data.
+    """
+    raise NotImplementedError
+    # self.database.deserialize(data)
 
-        """
-        raise NotImplementedError
-        #self.database.deserialize(data)
+  def retrieve(self, query: str) -> list[Chunk]:
+    """Retrieves in its database according to user query.
 
-    
-    def retrieve(self, query: str) -> list[Chunk]:
-        """Retrieves in its database according to user query.
+    Args:
+        query: The query to retrieve data.
 
-        Args:
-            query: The query to retrieve data.
-
-        """
-        raise NotImplementedError
-        pass
+    """
+    result = self.retriever.query(query)  # TODO fill the kwargs
+    print(result)
+    # TODO analyze the result and convert it to list[Chunk]
+    raise NotImplementedError
