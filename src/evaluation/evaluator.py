@@ -126,7 +126,7 @@ class RetrievalMetricsEvaluator:
         return scores
 
 
-def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers) -> None:
+def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers, verbose: bool=True) -> None:
     """
     Evaluate metrics for a dataset and optionally display results.
 
@@ -148,9 +148,7 @@ def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers) -> None:
     evaluator = RetrievalMetricsEvaluator(metrics=enabled_metrics)
     evaluator.evaluate(dataset_answers)
 
-    print_results = False  # TODO: SET THIS USING VERBOSE
-
-    if print_results:
+    if verbose:
         # Convert to old format for display compatibility
         summary = {m: 0.0 for m in enabled_metrics}
         n = len(dataset_answers.answers)

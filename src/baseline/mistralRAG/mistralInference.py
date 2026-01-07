@@ -6,17 +6,33 @@ constructed from retrieved chunks and sent to the Mistral API.
 
 from __future__ import annotations
 
+import os
+import time
+
 from typing import List
 from mistralai import Mistral
+from dotenv import load_dotenv
 
-from src.architecture.inference import Inference
-from src.architecture.chunking import Chunk
+from src.architecture.Inference import Inference
+from src.architecture.Chunking import Chunk
+from src.classes import RateLimiter
+
+load_dotenv()
+api_key = os.getenv("MISTRAL_API_KEY")
 
 
 class MistralInference(Inference):
-    def __init__(self, api_key: str, model: str = "mistral-medium"):
+    def __init__(
+        self,
+        api_key: str = api_key,
+        model: str = "mistral-medium",
+        max_retries: int = 3,
+        max_calls_per_second: float = 0.5,
+    ):
         self.client = Mistral(api_key=api_key)
         self.model = model
+        self.max_retries = max_retries
+        self.rate_limiter = RateLimiter(max_calls_per_second=max_calls_per_second)
 
     def _build_prompt(self, query: str, retrieved_chunks: List[Chunk]) -> str:
         context_sections = []
@@ -55,11 +71,19 @@ class MistralInference(Inference):
     def infer_from_chunks(self, query: str, retrieved_chunks: list[Chunk]) -> str:  # type: ignore[override]
         prompt = self._build_prompt(query, retrieved_chunks)
         messages = [{"role": "user", "content": prompt}]
-        try:
-            resp = self.client.chat.complete(model=self.model, messages=messages)
-            return resp.choices[0].message.content
-        except Exception as e:
-            return f"Error during inference: {e}"
+        for attempt in range(1, self.max_retries + 1):
+            self.rate_limiter.wait_if_needed()
+            try:
+                resp = self.client.chat.complete(model=self.model, messages=messages)
+                return resp.choices[0].message.content
+            except Exception as e:
+                error_text = str(e)
+                is_rate_limited = "429" in error_text or "rate" in error_text.lower()
+                if is_rate_limited and attempt < self.max_retries:
+                    backoff_seconds = 2 ** (attempt - 1)
+                    time.sleep(backoff_seconds)
+                    continue
+                return f"Error during inference: {e}"
 
 
 __all__ = ["MistralInference"]

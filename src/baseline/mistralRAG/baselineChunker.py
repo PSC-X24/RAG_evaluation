@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from src.architecture.chunking import Chunker
+from src.architecture.Chunking import Chunker
 from src.models.document import SourceDocument, TextChunk, ChunkedDocument
 
 
@@ -113,7 +113,9 @@ class BaselineChunker(Chunker):
             meta = getattr(data_file, "metadata", {})
             # Try to extract document_id and document_title from fallback object
             document_id = getattr(data_file, "id", None)
-            document_title = getattr(data_file, "title", getattr(data_file, "filename", None))
+            document_title = getattr(
+                data_file, "title", getattr(data_file, "filename", None)
+            )
             if content:
                 chunks = self._chunk_text(
                     content,
