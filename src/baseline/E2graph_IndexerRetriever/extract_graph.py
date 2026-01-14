@@ -9,6 +9,7 @@ from typing import List, Tuple, Literal
 import time
 import logging
 import threading
+import matplotlib.pyplot as plt
 from transformers import pipeline, AutoTokenizer, AutoModelForTokenClassification
 import nltk
 nltk.download('punkt_tab')
@@ -285,6 +286,8 @@ def load_cache(cache_path:str, method_name:str):
     return graph, index, appearance_count
 
 def save_graph(result, cache_path:str):
+    
+    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     with open(cache_path, "w") as f:
         json.dump(result, f, indent=4)
 
@@ -346,13 +349,19 @@ if __name__ == '__main__':
     sample_text = [
         "John Doe, a software engineer at Google, visited New York last week. ",
         "He met with Jane Smith from Microsoft to discuss a potential partnership. ",
-        "The meeting took place in the Empire State Building."
+        "The meeting took place in the Empire State Building.",
+        "Later, John and Jane attended a tech conference in San Francisco.",
+        "They were joined by several other professionals from the tech industry, including Alice Johnson from Apple and Bob Brown from Amazon.",
+        "During the conference, they discussed the latest trends in artificial intelligence and cloud computing.",
+        "After the conference, John returned to New York while Jane headed back to Seattle.",
+        "They both looked forward to future collaborations between their companies."
     ]
 
-    (G, index, appearance_count), execution_time = extract_graph(text=sample_text, cache_folder = "./cache", nlp= bert_extractor, use_cache=True)
+    (G, index, appearance_count), execution_time = extract_graph(text=sample_text, cache_folder="src//baseline//E2graph_IndexerRetriever//cache", nlp= bert_extractor, use_cache=False)
     
     print(f"Graph extraction took {execution_time} seconds.")
     nx.draw(G, with_labels=True)
+    plt.show()
 
     # graph_info_bert = bert_extractor(sample_text)
     # graph_info_spacy = Spacy_extractor(sample_text)

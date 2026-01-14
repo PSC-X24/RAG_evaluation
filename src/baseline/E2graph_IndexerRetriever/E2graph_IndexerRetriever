@@ -13,7 +13,7 @@ class Summary_tree(Database):
     def build_tree(self, text_chunks:List[str], llm:pipeline,
                tokenizer:AutoTokenizer, length:int, overlap:int, merge_num:int):
         
-        self.tree =  build_tree(text_chunks, llm, "./cache",
+        self.tree, execution_time =  build_tree(text_chunks, llm, "./cache",
                tokenizer, length, overlap, merge_num, "en")
 
     def serialize(self) -> bytes:

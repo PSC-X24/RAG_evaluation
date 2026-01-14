@@ -3,7 +3,6 @@ import json
 import os
 from transformers import AutoTokenizer, pipeline
 from prompt_dict import Prompts
-from utils import sequential_split, Timer
 import time
 
 def sequential_merge(chunks:List[str], 
@@ -55,7 +54,7 @@ def summarize_summary(text:str, llm:pipeline, language:str)->List[str]:
     return res
 
 def build_tree(text_chunks:List[str], llm:pipeline, cache_folder:str,
-               tokenizer:AutoTokenizer, length:int, overlap:int, merge_num:int, language:str):
+               tokenizer:AutoTokenizer, overlap:int, merge_num:int, language:str):
     '''
     Build the tree from the text.
     '''
@@ -120,7 +119,33 @@ def build_tree(text_chunks:List[str], llm:pipeline, cache_folder:str,
         json.dump(cache, f, ensure_ascii=False, indent=4)
     build_end_time = time.time()
     return_time = build_end_time - build_start_time
-    return cache #, return_time
+    return cache , return_time
 
 if __name__ == "__main__":
-    pass
+
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    api_key = os.getenv("MISTRAL_API_KEY")
+
+    tokenizer = AutoTokenizer.from_pretrained("mistralai/Mistral-7B-v0.1", trust_remote_code=True)
+    llm = pipeline("text-generation", model="mistralai/Mistral-7B-v0.1",
+                   trust_remote_code=True, device_map="auto", 
+                   temperature=0.1, max_new_tokens=2000)
+    sample_text = [
+        "John Doe, a software engineer at Google, visited New York last week. ",
+        "He met with Jane Smith from Microsoft to discuss a potential partnership. ",
+        "The meeting took place in the Empire State Building.",
+        "Later, John and Jane attended a tech conference in San Francisco.",
+        "They were joined by several other professionals from the tech industry, including Alice Johnson from Apple and Bob Brown from Amazon.",
+        "During the conference, they discussed the latest trends in artificial intelligence and cloud computing.",
+        "After the conference, John returned to New York while Jane headed back to Seattle.",
+        "They both looked forward to future collaborations between their companies."
+    ]
+
+
+tree, exectution_time = build_tree(text_chunks = sample_text, llm = llm, cache_folder = "src//baseline//E2graph_IndexerRetriever//cache",
+               tokenizer = tokenizer, overlap = 10, merge_num = 3, language = 'en')
+
+print(f"Tree building took {exectution_time} seconds.")
+print(tree)
