@@ -1,32 +1,27 @@
-"""
-retrieval_metrics/evaluator.py
-Evaluator for retrieval metrics on RagDatasetAnswers.
-"""
+"""Evaluator for retrieval metrics on RagDatasetAnswers."""
 
-from typing import List, Union
 from src.models import (
-    RagDatasetAnswers,
-    RagDatasetAnswer,
-    RagDatasetResults,
     RagAnswer,
+    RagDatasetAnswer,
+    RagDatasetAnswers,
+    RagDatasetResults,
     Scores,
 )
 
 from .metrics import (
-    precision_at_k,
-    recall_at_k,
     f1_score,
-    mrr_at_k,
-    map_at_k,
     hit_rate_at_k,
-    r_precision,
+    map_at_k,
+    mrr_at_k,
     ndcg_at_k,
+    precision_at_k,
+    r_precision,
+    recall_at_k,
 )
 
 
 class RetrievalMetricsEvaluator:
-    """
-    Evaluator for retrieval metrics on RAG system outputs.
+    """Evaluator for retrieval metrics on RAG system outputs.
 
     This class provides a unified interface for evaluating retrieval performance
     across different data structures (single answers, datasets, or multiple datasets).
@@ -40,9 +35,10 @@ class RetrievalMetricsEvaluator:
         >>> evaluator.evaluate(rag_answer)  # Updates rag_answer.scores
         >>> evaluator.evaluate(dataset_answers)  # Updates all answer scores
         >>> evaluator.evaluate(results)  # Updates all scores across datasets
+
     """
 
-    def __init__(self, metrics: List[str] = None):
+    def __init__(self, metrics: list[str] = None):
         self.metrics = metrics or [
             "precision",
             "recall",
@@ -56,14 +52,15 @@ class RetrievalMetricsEvaluator:
 
     def evaluate(
         self,
-        obj: Union[RagAnswer, RagDatasetAnswers, RagDatasetAnswer, RagDatasetResults],
+        obj: RagAnswer | RagDatasetAnswers | RagDatasetAnswer | RagDatasetResults,
     ) -> None:
-        """
-        Evaluate retrieval metrics and update scores in-place.
+        """Evaluate retrieval metrics and update scores in-place.
+
         Args:
             obj: RagAnswer, RagDatasetAnswers, RagDatasetAnswer or RagDatasetResults
         Returns:
             None (scores updated in-place)
+
         """
         if isinstance(obj, RagDatasetResults):
             self._evaluate_dataset_results(obj)
@@ -86,9 +83,7 @@ class RetrievalMetricsEvaluator:
             scores = self._evaluate_single_answer(ans)
             ans.scores = scores
 
-    def _evaluate_single_answer(
-        self, ans: Union[RagDatasetAnswer, RagAnswer]
-    ) -> Scores:
+    def _evaluate_single_answer(self, ans: RagDatasetAnswer | RagAnswer) -> Scores:
         """Evaluate metrics for a single answer and update scores in-place."""
         # Handle missing or empty retrieved_chunks and relevant_chunks
         retrieved = getattr(ans, "retrieved_chunks", []) or []
@@ -126,9 +121,8 @@ class RetrievalMetricsEvaluator:
         return scores
 
 
-def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers, verbose: bool=True) -> None:
-    """
-    Evaluate metrics for a dataset and optionally display results.
+def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers, verbose: bool = True) -> None:
+    """Evaluate metrics for a dataset and optionally display results.
 
     This function evaluates metrics in-place on the dataset_answers object.
     The scores are stored directly on each RagDatasetAnswer object.
@@ -182,9 +176,7 @@ def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers, verbose: bo
         print("Summary of Retrieval Metrics:")
         for metric_name, value in summary.items():
             # Show integers as integers, floats with 3 decimal places
-            if isinstance(value, int) or (
-                isinstance(value, float) and value.is_integer()
-            ):
+            if isinstance(value, int) or (isinstance(value, float) and value.is_integer()):
                 print(f"{metric_name}: {int(value)}")
             else:
                 print(f"{metric_name}: {value:.3f}")

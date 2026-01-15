@@ -7,13 +7,12 @@ FAISS index plus a side list mapping indices back to `Chunk` objects.
 
 from __future__ import annotations
 
-from typing import List
-import numpy as np
 import faiss
+import numpy as np
 from mistralai import Mistral
 
-from src.architecture.IndexRetrieve import IndexerRetriever, Database
 from src.architecture.Chunking import Chunk
+from src.architecture.index_retrieve import Database, IndexerRetriever
 
 
 class InMemoryFaissDatabase(Database):
@@ -55,6 +54,8 @@ class InMemoryFaissDatabase(Database):
 
 
 class MistralIndexerRetriever(IndexerRetriever):
+    """Indexer & Retriever using Mistral embeddings and FAISS."""
+
     embedding_batch_size: int
 
     def __init__(self, api_key: str, top_k: int = 5, embedding_batch_size: int = 10):
@@ -65,22 +66,18 @@ class MistralIndexerRetriever(IndexerRetriever):
         self.top_k = top_k
 
     # Embedding helpers -------------------------------------------------
-    def get_text_embedding(self, input: str) -> List[float]:
+    def get_text_embedding(self, input: str) -> list[float]:
         resp = self.client.embeddings.create(model="mistral-embed", inputs=[input])
         return resp.data[0].embedding
 
-    def get_text_embeddings_batch(
-        self, inputs: List[str], batch_size: int | None = None
-    ) -> List[List[float]]:
+    def get_text_embeddings_batch(self, inputs: list[str], batch_size: int | None = None) -> list[list[float]]:
         if batch_size is None:
             batch_size = self.embedding_batch_size
-        all_embeddings: List[List[float]] = []
+        all_embeddings: list[list[float]] = []
         for i in range(0, len(inputs), batch_size):
             batch = inputs[i : i + batch_size]
             try:
-                resp = self.client.embeddings.create(
-                    model="mistral-embed", inputs=batch
-                )
+                resp = self.client.embeddings.create(model="mistral-embed", inputs=batch)
                 all_embeddings.extend([d.embedding for d in resp.data])
             except Exception:
                 all_embeddings.extend([[0.0] * 1024] * len(batch))
@@ -92,15 +89,11 @@ class MistralIndexerRetriever(IndexerRetriever):
             raise ValueError("No chunks provided to index.")
 
         # Filter out chunks with empty content
-        valid_chunks = [
-            c for c in chunks if c.get_content() and c.get_content().strip()
-        ]
+        valid_chunks = [c for c in chunks if c.get_content() and c.get_content().strip()]
         if not valid_chunks:
             raise ValueError("No chunks with valid content to index.")
 
-        embeddings = self.get_text_embeddings_batch(
-            [c.get_content() for c in valid_chunks]
-        )
+        embeddings = self.get_text_embeddings_batch([c.get_content() for c in valid_chunks])
         arr = np.array(embeddings).astype("float32")
         d = arr.shape[1]
         if self.database.index is None:
@@ -110,10 +103,7 @@ class MistralIndexerRetriever(IndexerRetriever):
         self._stored_chunks.extend(valid_chunks)
         # For potential serialization
         self.database._serialized_chunks.extend(
-            [
-                {"content": c.get_content(), "metadata": getattr(c, "metadata", {})}
-                for c in valid_chunks
-            ]
+            [{"content": c.get_content(), "metadata": getattr(c, "metadata", {})} for c in valid_chunks]
         )
 
     # Retrieval ----------------------------------------------------------

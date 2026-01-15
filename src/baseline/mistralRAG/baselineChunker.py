@@ -8,10 +8,8 @@ Takes a list of SourceDocument objects and returns a list of ChunkedDocument obj
 
 from __future__ import annotations
 
-from typing import List, Optional
-
 from src.architecture.Chunking import Chunker
-from src.models.document import SourceDocument, TextChunk, ChunkedDocument
+from src.models.document import ChunkedDocument, SourceDocument, TextChunk
 
 
 class BaselineChunker(Chunker):
@@ -27,6 +25,7 @@ class BaselineChunker(Chunker):
 
         Args:
                 chunk_size: Size of each chunk in characters.
+
         """
         self.chunk_size = chunk_size
 
@@ -34,10 +33,10 @@ class BaselineChunker(Chunker):
         self,
         text: str,
         base_meta: dict,
-        document_id: Optional[int] = None,
-        document_title: Optional[str] = None,
-        page_span: Optional[List[int]] = None,
-    ) -> List[TextChunk]:
+        document_id: int | None = None,
+        document_title: str | None = None,
+        page_span: list[int] | None = None,
+    ) -> list[TextChunk]:
         """Chunk text into fixed-size TextChunk objects.
 
         Args:
@@ -49,8 +48,9 @@ class BaselineChunker(Chunker):
 
         Returns:
                 List of TextChunk objects.
+
         """
-        chunks: List[TextChunk] = []
+        chunks: list[TextChunk] = []
         for i in range(0, len(text), self.chunk_size):
             part = text[i : i + self.chunk_size]
             if part.strip():
@@ -76,8 +76,9 @@ class BaselineChunker(Chunker):
 
         Returns:
                 ChunkedDocument containing all chunks from the SourceDocument.
+
         """
-        chunks: List[TextChunk] = []
+        chunks: list[TextChunk] = []
 
         if isinstance(data_file, SourceDocument):
             base_meta = {"title": data_file.title}
@@ -107,15 +108,11 @@ class BaselineChunker(Chunker):
                 chunks.extend(content_chunks)
         else:
             # Fallback: attempt generic attribute access
-            content = getattr(
-                data_file, "complete_content", getattr(data_file, "content", "")
-            )
+            content = getattr(data_file, "complete_content", getattr(data_file, "content", ""))
             meta = getattr(data_file, "metadata", {})
             # Try to extract document_id and document_title from fallback object
             document_id = getattr(data_file, "id", None)
-            document_title = getattr(
-                data_file, "title", getattr(data_file, "filename", None)
-            )
+            document_title = getattr(data_file, "title", getattr(data_file, "filename", None))
             if content:
                 chunks = self._chunk_text(
                     content,
@@ -127,7 +124,7 @@ class BaselineChunker(Chunker):
         document_metadata = getattr(data_file, "metadata", {})
         return ChunkedDocument(chunks=chunks, metadata=document_metadata)
 
-    def chunk(self, data: List[SourceDocument]) -> List[ChunkedDocument]:
+    def chunk(self, data: list[SourceDocument]) -> list[ChunkedDocument]:
         """Chunk a list of SourceDocument objects into a list of ChunkedDocument objects.
 
         Args:
@@ -135,6 +132,7 @@ class BaselineChunker(Chunker):
 
         Returns:
                 List of ChunkedDocument objects, each containing chunks from one SourceDocument.
+
         """
         return [self._chunk_datafile(data_file) for data_file in data]
 

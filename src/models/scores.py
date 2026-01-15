@@ -1,24 +1,25 @@
 from dataclasses import dataclass
+
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
 
 
 @dataclass
 class Scores:
     """Scores for retrieval metrics."""
 
-    precision: Optional[float] = None
-    recall: Optional[float] = None
-    f1: Optional[float] = None
-    ndcg: Optional[float] = None
-    mrr: Optional[float] = None
-    map: Optional[float] = None
-    hit_rate: Optional[float] = None
-    r_precision: Optional[float] = None
+    precision: float | None = None
+    recall: float | None = None
+    f1: float | None = None
+    ndcg: float | None = None
+    mrr: float | None = None
+    map: float | None = None
+    hit_rate: float | None = None
+    r_precision: float | None = None
 
 
 class ValidationScores(BaseModel):
-    """Scores from 1 to 10 given to a generated question to assess its quality
+    """Scores from 1 to 10 given to a generated question to assess its quality.
+
     question_clarity: How clear, neutral, and unambiguous is the question?
     chunk_relevance: Does the provided context chunk contain enough information to fully answer the question?
     answer_accuracy: Is the generated answer factually correct according to the context chunk?
@@ -30,9 +31,11 @@ class ValidationScores(BaseModel):
     chunk_relevance: int
     answer_accuracy: int
     rationale: str  # generated rationale for the given scores
-    reviewed_by_human: bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    reviewed_by_human: (
+        bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    )
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "overall_quality": self.overall_quality,
@@ -44,7 +47,7 @@ class ValidationScores(BaseModel):
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "ValidationScores":
+    def from_json(cls, data: dict[str, object]) -> "ValidationScores":
         """Create from JSON-serializable dictionary."""
         return cls(
             overall_quality=data["overall_quality"],

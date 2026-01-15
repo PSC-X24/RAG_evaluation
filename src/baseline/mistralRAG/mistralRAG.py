@@ -8,36 +8,34 @@ the legacy `mistralRAG.old.py` implementation.
 from __future__ import annotations
 
 import os
-from dotenv import load_dotenv
-
+from datetime import datetime
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 from src.architecture.RAG import RAG
 from src.baseline.mistralRAG.baselineChunker import BaselineChunker
 from src.baseline.mistralRAG.mistralIndexerRetriever import MistralIndexerRetriever
 from src.baseline.mistralRAG.mistralInference import MistralInference
-from src.datasets.datasets import load_documents_from_dataset
 from src.classes import Document
-from datetime import datetime
+from src.datasets.datasets import load_documents_from_dataset
 
 
 class MistralRAG(RAG):
+    """Mistral RAG implementation using BaselineChunker, MistralIndexerRetriever, and MistralInference."""
+
     Metadata = {
         "name": "MistralRAG",
         "description": "Mistral RAG using Mistral embeddings + chat.",
         "version": "1.0.0",
     }
 
-    def __init__(
-        self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"
-    ):
+    def __init__(self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"):
         load_dotenv()
         api_key = os.getenv("MISTRAL_API_KEY")
 
         if not api_key:
-            raise ValueError(
-                "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
-            )
+            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
         chunker = BaselineChunker(chunk_size=chunk_size)
         indexer = MistralIndexerRetriever(api_key=api_key, top_k=top_k)
         inference = MistralInference(api_key=api_key, model=model)

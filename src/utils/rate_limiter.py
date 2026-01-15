@@ -1,16 +1,16 @@
-import time
 import threading
+import time
 
 
 class RateLimiter:
     """Simple rate limiter for API calls."""
 
     def __init__(self, max_calls_per_second: float = 1.0):
-        """
-        Initialize rate limiter.
+        """Initialize rate limiter.
 
         Args:
             max_calls_per_second: Maximum number of API calls allowed per second
+
         """
         self.max_calls_per_second = max_calls_per_second
         self.last_call_time = 0
