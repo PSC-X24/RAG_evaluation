@@ -1,26 +1,22 @@
-# Module to setup the different models that are present in classes.py
+"""Module to setup the different models that are present in classes.py."""
 
 from .dataset import (
     RagDataset,
-    RagDatasetQuestion,
     RagDatasetAnswer,
     RagDatasetAnswers,
+    RagDatasetQuestion,
     RagDatasetResults,
 )
-
-from .scores import Scores, ValidationScores
-
-from .question_answer import RagAnswer, RagQuestion
-
 from .document import (
-    SourceDocument,
-    ChunkedDocument,
     Chunk,
-    TextChunk,
+    ChunkedDocument,
     ImageChunk,
+    SourceDocument,
     TableChunk,
+    TextChunk,
 )
-
+from .question_answer import RagAnswer, RagQuestion
+from .scores import Scores, ValidationScores
 
 __all__ = [
     RagDataset,

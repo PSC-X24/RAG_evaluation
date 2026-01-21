@@ -1,52 +1,73 @@
-import os
-import torch
-from typing import List
-import json, re
-import spacy
-import networkx as nx
-from itertools import combinations
-from typing import List, Tuple, Literal
-import time
+import json
 import logging
-import threading
+import os
+import re
+import time
+from enum import Enum
+from itertools import combinations
+
 import matplotlib.pyplot as plt
-from transformers import pipeline, AutoTokenizer, AutoModelForTokenClassification
+import networkx as nx
 import nltk
-nltk.download('punkt_tab')
+import spacy
+import torch
+from transformers import AutoTokenizer, pipeline
+
+nltk.download("punkt_tab")
 
 # Get logger for this module
 logger = logging.getLogger(__name__)
 
-def load_nlp(language:str="en", method: Literal["Spacy","BERT_NER_POS"]="Spacy"):
-    if method == "Spacy":
+
+class EntityExtractionMethod(Enum):
+    """Methods for entity extraction."""
+
+    Spacy = "Spacy"
+    BERT_NER_POS = "BERT_NER_POS"
+
+
+def load_nlp(language: str = "en", method: EntityExtractionMethod = EntityExtractionMethod.Spacy):
+    """Load the NLP model based on the specified method."""
+    if method == EntityExtractionMethod.Spacy:
         nlp = SpacyExtractor(language)
-    elif method == "BERT_NER_POS":
+    elif method == EntityExtractionMethod.BERT_NER_POS:
         nlp = BERTExtractor(language)
     return nlp
-        
+
+
 class Extractor:
+    """Abstract Extractor class."""
+
     def __init__(self, language):
+        """Define an abstract Extractor class from a language."""
         self.language = language
         self.nlp = self.load_model(language)
         self.method = "Extractor"
-    
+
     def load_model(self):
+        """Load the NLP model."""
         raise NotImplementedError("Subclass must implement the load_model method.")
 
-    def __call__(self, text:str):
+    def __call__(self, text: str):
+        """Process the text to extract entities and nouns."""
         raise NotImplementedError("Subclass must implement __call__ method")
-    
-    def naive_extract_graph(self, text:str):
+
+    def naive_extract_graph(self, text: str):
+        """Extract the entities and nouns (as the nodes of the graph) and their cooccurrence relations (as the edges of the graph) from the text."""
         raise NotImplementedError("Subclass must implement the naive_extract_graph method.")
 
+
 class SpacyExtractor(Extractor):
-    def __init__(self, language:str="en"):
+    """Spacy based Extractor."""
+
+    def __init__(self, language: str = "en"):
+        """Define the SpacyExtractor from a language."""
         super().__init__(language)
         self.nlp = self.load_model(language)
         self.method = "Spacy"
-    
+
     def load_model(self, language):
-        
+        """Load the Spacy model."""
         try:
             nlp = spacy.load("en_core_web_lg")
         except:
@@ -54,8 +75,9 @@ class SpacyExtractor(Extractor):
             spacy.cli.download("en_core_web_lg")
             nlp = spacy.load("en_core_web_lg")
         return nlp
-    
+
     def naive_extract_graph(self, text: str):
+        """Extract the entities and nouns (as the nodes of the graph) and their cooccurrence relations (as the edges of the graph) from the text."""
         doc = self.nlp(text)
 
         # noun pairs provide the edge.
@@ -86,7 +108,7 @@ class SpacyExtractor(Extractor):
                     else:
                         sentence_terms.append(ent.text)
                         appearance_count[ent.text] = appearance_count.get(ent.text, 0) + 1
-                
+
                 # process the organization or country.
                 elif ent.label_ in ["ORG", "GPE"]:
                     sentence_terms.append(ent.text)
@@ -106,39 +128,38 @@ class SpacyExtractor(Extractor):
                 elif token.pos_ == "PROPN" and token.text.strip():
                     sentence_terms.append(token.text)
                     appearance_count[token.text] = appearance_count.get(token.text, 0) + 1
-                    
+
             all_nouns.update(sentence_terms)
-            
+
             # Count the cooccurrence of terms
             for i in range(len(sentence_terms)):
-                for j in range(i+1, len(sentence_terms)):
+                for j in range(i + 1, len(sentence_terms)):
                     term1, term2 = sorted([sentence_terms[i], sentence_terms[j]])
                     pair = (term1, term2)
                     noun_pairs[pair] = noun_pairs.get(pair, 0) + 1
-        
+
         return {
             "nouns": list(all_nouns),
             "cooccurrence": noun_pairs,
             "double_nouns": double_nouns,
-            "appearance_count": appearance_count
+            "appearance_count": appearance_count,
         }
+
     def __call__(self, text: str):
-        """
-        use the Spacy model to process the text to extract entities and nouns.
-        """
+        """Use the Spacy model to process the text to extract entities and nouns."""
         return self.naive_extract_graph(text)
 
 
 class BERTExtractor(Extractor):
-    """
-    
-    """
-    def __init__(self, language: str = "en", ner_model_name = "dslim/bert-base-NER", pos_model_name = "QCRI/bert-base-multilingual-cased-pos-english"):
-        """
-        BERTExtractor。
+    """BERT based Extractor."""
 
-        A。
-        """
+    def __init__(
+        self,
+        language: str = "en",
+        ner_model_name="dslim/bert-base-NER",
+        pos_model_name="QCRI/bert-base-multilingual-cased-pos-english",
+    ):
+        """Define the BERTExtractor from a language."""
         self.ner_model_name = ner_model_name
         self.pos_model_name = pos_model_name
         self.tokenizer = AutoTokenizer.from_pretrained("dslim/bert-base-NER")
@@ -147,35 +168,31 @@ class BERTExtractor(Extractor):
         self.method = "BERT_NER_POS"
 
     def load_model(self, language):
-        """
-        load the BERT model and tokenizer for NER and POS.
+        """Load the BERT model and tokenizer for NER and POS.
 
         Returns:
             A dictionary containing the NER and POS transformer pipelines.
+
         """
         if language != "en":
-            logger.warning(f"The current BERT models are primarily for English. Performance may vary.")
+            logger.warning("The current BERT models are primarily for English. Performance may vary.")
 
         try:
             device = 0 if torch.cuda.is_available() else -1
-            
+
             # NER pipeline
             ner_pipeline = pipeline(
-                "ner",
-                model=self.ner_model_name,
-                tokenizer=self.ner_model_name,
-                device=device,
-                grouped_entities=True
+                "ner", model=self.ner_model_name, tokenizer=self.ner_model_name, device=device, grouped_entities=True
             )
             logger.info(f"BERT NER model '{self.ner_model_name}' loaded successfully.")
-            
+
             # POS pipeline
             pos_pipeline = pipeline(
                 "token-classification",
                 model=self.pos_model_name,
                 tokenizer=self.pos_model_name,
                 device=device,
-                aggregation_strategy="simple" # Groups sub-tokens (e.g., 'engineer', '##ing')
+                aggregation_strategy="simple",  # Groups sub-tokens (e.g., 'engineer', '##ing')
             )
             logger.info(f"BERT POS model '{self.pos_model_name}' loaded successfully.")
 
@@ -185,15 +202,13 @@ class BERTExtractor(Extractor):
             raise
 
     def __call__(self, text: str):
-        """
-        use the BERT model to process the text to extract entities and nouns.
-        """
+        """Use the BERT model to process the text to extract entities and nouns."""
         return self.naive_extract_graph(text)
 
     def naive_extract_graph(self, text: str):
-        """
-        extract the entities and nouns (as the nodes of the graph) and their cooccurrence relations (as the edges of the graph) from the text.
-        because the bert model only process the text within 512 tokens, we split the chunks into smaller sub-chunks and then aggregate the results.
+        """Extract the entities and nouns (as the nodes of the graph) and their cooccurrence relations (as the edges of the graph) from the text.
+
+        The BERT model only process the text within 512 tokens, we split the chunks into smaller sub-chunks and then aggregate the results.
         """
         # aggregate the results.
         all_terms = set()
@@ -201,10 +216,10 @@ class BERTExtractor(Extractor):
 
         # --- 新增的文本切分逻辑 ---
         max_length = 480  # 设置一个保守的长度，给特殊符号留出空间
-        overlap = 50      # 设置重叠大小，以保持上下文连续性
+        overlap = 50  # 设置重叠大小，以保持上下文连续性
 
         inputs = self.tokenizer(text, return_tensors="pt", add_special_tokens=False)
-        input_ids = inputs['input_ids'][0]
+        input_ids = inputs["input_ids"][0]
 
         sub_chunks = []
         start = 0
@@ -221,26 +236,26 @@ class BERTExtractor(Extractor):
 
         # --- 对每个子块进行分析并合并结果 ---
         for sub_chunk in sub_chunks:
-            ner_results = self.nlp['ner'](sub_chunk)
-            pos_results = self.nlp['pos'](sub_chunk)
+            ner_results = self.nlp["ner"](sub_chunk)
+            pos_results = self.nlp["pos"](sub_chunk)
 
             for entity in ner_results:
-                all_terms.add(entity['word'].strip())
+                all_terms.add(entity["word"].strip())
 
             for token in pos_results:
-                if token['entity_group'] in ['NOUN', 'PROPN']:
-                    all_terms.add(token['word'].strip())
+                if token["entity_group"] in ["NOUN", "PROPN"]:
+                    all_terms.add(token["word"].strip())
 
         noun_pairs = {}
-        sentences = nltk.sent_tokenize(text) # 使用原始文本进行句子分割
+        sentences = nltk.sent_tokenize(text)  # 使用原始文本进行句子分割
 
         for sentence in sentences:
             sentence_terms = set()
             for term in all_terms:
-                if re.search(r'\b' + re.escape(term) + r'\b', sentence, re.IGNORECASE):
+                if re.search(r"\b" + re.escape(term) + r"\b", sentence, re.IGNORECASE):
                     sentence_terms.add(term)
                     appearance_count[term] = appearance_count.get(term, 0) + 1
-            
+
             # Count the cooccurrence of terms
             if len(sentence_terms) > 1:
                 for pair in combinations(sorted(list(sentence_terms)), 2):
@@ -251,60 +266,77 @@ class BERTExtractor(Extractor):
             "nouns": list(all_terms),
             "cooccurrence": noun_pairs,
             "double_nouns": {},
-            "appearance_count": appearance_count
+            "appearance_count": appearance_count,
         }
 
 
-def build_graph(triplets: List[Tuple[str, str, int]]) -> nx.Graph:
-    '''
-    build the graph from the triplets, merging weights of duplicate edges
+def build_graph(triplets: list[tuple[str, str, int]]) -> nx.Graph:
+    """Build the graph from the triplets, merging weights of duplicate edges.
+
     Args:
         triplets: List of [node1, node2, weight] List
     Returns:
         NetworkX graph with merged weights
-    '''
+
+    """
     G = nx.Graph()
-    
+
     edge_weights = {}
     for n1, n2, weight in triplets:
         edge = tuple(sorted([n1, n2]))
         edge_weights[edge] = edge_weights.get(edge, 0) + weight
-    
+
     for (n1, n2), weight in edge_weights.items():
         G.add_edge(n1, n2, weight=weight)
-    
+
     return G
 
-def load_cache(cache_path:str, method_name:str):
+
+def load_cache(cache_path: str, method_name: str):
+    """Load the cached graph, index, and appearance count from files."""
     graph_file_path = os.path.join(cache_path, f"graph_{method_name}.json")
     index_file_path = os.path.join(cache_path, f"index_{method_name}.json")
     appearance_count_file_path = os.path.join(cache_path, f"appearance_count_{method_name}.json")
-    edges = json.load(open(graph_file_path, "r"))
-    index = json.load(open(index_file_path, "r"))
-    appearance_count = json.load(open(appearance_count_file_path, "r"))
+    edges = json.load(open(graph_file_path))
+    index = json.load(open(index_file_path))
+    appearance_count = json.load(open(appearance_count_file_path))
     graph = build_graph(edges)
     return graph, index, appearance_count
 
-def save_graph(result, cache_path:str):
-    
+
+def save_graph(result, cache_path: str):
+    """Save the graph to a cache file."""
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     with open(cache_path, "w") as f:
         json.dump(result, f, indent=4)
 
-def save_index(result, cache_path:str):
+
+def save_index(result, cache_path: str):
+    """Save the index to a cache file."""
     with open(cache_path, "w") as f:
         json.dump(result, f, indent=4)
 
-def save_appearance_count(result, cache_path:str):
+
+def save_appearance_count(result, cache_path: str):
+    """Save the appearance count to a cache file."""
     with open(cache_path, "w") as f:
         json.dump(result, f, indent=4)
-    
-def extract_graph(text:List[str], cache_folder:str, nlp:Extractor, use_cache=True):
+
+
+def extract_graph(text: list[str], cache_folder: str, nlp: Extractor, use_cache=True):
+    """Extract the entity graph from the text chunks."""
     cache_folder = os.path.normpath(cache_folder)
     extract_start_time = time.time()
-    if use_cache and os.path.exists(os.path.join(cache_folder, f"graph_{nlp.method}.json")) and os.path.exists(os.path.join(cache_folder, f"index_{nlp.method}.json")) and os.path.exists(os.path.join(cache_folder, f"appearance_count_{nlp.method}.json")):
+    if (
+        use_cache
+        and os.path.exists(os.path.join(cache_folder, f"graph_{nlp.method}.json"))
+        and os.path.exists(os.path.join(cache_folder, f"index_{nlp.method}.json"))
+        and os.path.exists(os.path.join(cache_folder, f"appearance_count_{nlp.method}.json"))
+    ):
         method_name = nlp.method
-        return load_cache(cache_folder, method_name), -1 # en gros si le entity graph existe deja, on le charge et on retourne -1 comme temps d'extraction.
+        return load_cache(
+            cache_folder, method_name
+        ), -1  # en gros si le entity graph existe deja, on le charge et on retourne -1 comme temps d'extraction.
     else:
         graph_file_path = os.path.join(cache_folder, f"graph_{nlp.method}.json")
         index_file_path = os.path.join(cache_folder, f"index_{nlp.method}.json")
@@ -318,13 +350,13 @@ def extract_graph(text:List[str], cache_folder:str, nlp:Extractor, use_cache=Tru
                 logger.info(f"Now extracting the {i}th chunk...")
             naive_result = nlp.naive_extract_graph(chunk)
             # not merge the entities.
-            appearance_count["leaf_{}".format(i)] = naive_result["appearance_count"]
+            appearance_count[f"leaf_{i}"] = naive_result["appearance_count"]
 
             for noun in naive_result["nouns"]:
                 if noun not in index:
                     index[noun] = []
-                index[noun].append("leaf_{}".format(i))
-            
+                index[noun].append(f"leaf_{i}")
+
             for noun, count in naive_result["appearance_count"].items():
                 appearance_count[noun] = appearance_count.get(noun, 0) + count
 
@@ -342,7 +374,8 @@ def extract_graph(text:List[str], cache_folder:str, nlp:Extractor, use_cache=Tru
         extract_end_time = time.time()
         return (G, index, appearance_count), extract_end_time - extract_start_time
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     bert_extractor = BERTExtractor()
     Spacy_extractor = SpacyExtractor()
 
@@ -354,11 +387,16 @@ if __name__ == '__main__':
         "They were joined by several other professionals from the tech industry, including Alice Johnson from Apple and Bob Brown from Amazon.",
         "During the conference, they discussed the latest trends in artificial intelligence and cloud computing.",
         "After the conference, John returned to New York while Jane headed back to Seattle.",
-        "They both looked forward to future collaborations between their companies."
+        "They both looked forward to future collaborations between their companies.",
     ]
 
-    (G, index, appearance_count), execution_time = extract_graph(text=sample_text, cache_folder="src//baseline//E2graph_IndexerRetriever//cache", nlp= bert_extractor, use_cache=False)
-    
+    (G, index, appearance_count), execution_time = extract_graph(
+        text=sample_text,
+        cache_folder="src//baseline//E2graph_IndexerRetriever//cache",
+        nlp=bert_extractor,
+        use_cache=False,
+    )
+
     print(f"Graph extraction took {execution_time} seconds.")
     nx.draw(G, with_labels=True)
     plt.show()
@@ -374,7 +412,6 @@ if __name__ == '__main__':
 
     # print("\nNouns (Entities and Common Nouns):")
     # print(sorted(graph_info_bert['nouns']))
-    
 
     # print("\nCo-occurrence Pairs:")
     # for pair, weight in graph_info_bert['cooccurrence'].items():

@@ -1,19 +1,15 @@
-"""
-retrieval_metrics/metrics.py
-Core retrieval metric functions for RAG evaluation (string ID compatible).
+"""Core retrieval metric functions for RAG evaluation (string ID compatible).
 
 This module provides standard information retrieval metrics for evaluating
 RAG system performance. All metrics work with string-based chunk IDs and
 handle edge cases gracefully.
 """
 
-from typing import List, Set
 import math
 
 
-def precision_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
-    """
-    Calculate Precision@k for retrieval evaluation.
+def precision_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
+    """Calculate Precision@k for retrieval evaluation.
 
     Precision@k measures the fraction of retrieved documents that are relevant
     among the top-k retrieved documents.
@@ -34,6 +30,7 @@ def precision_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
         0.5  # 1 relevant out of 2 retrieved
         >>> precision_at_k(["1.1", "1.2"], {"1.1", "1.2"}, 2)
         1.0  # All retrieved are relevant
+
     """
     if k == 0:
         return 0.0
@@ -44,9 +41,8 @@ def precision_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
     return sum(is_relevant) / len(retrieved_at_k)
 
 
-def recall_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
-    """
-    Calculate Recall@k for retrieval evaluation.
+def recall_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
+    """Calculate Recall@k for retrieval evaluation.
 
     Recall@k measures the fraction of relevant documents that were retrieved
     among the top-k retrieved documents.
@@ -67,6 +63,7 @@ def recall_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
         0.5  # 1 out of 2 relevant documents retrieved
         >>> recall_at_k(["1.1", "1.2"], {"1.1", "1.2"}, 2)
         1.0  # All relevant documents retrieved
+
     """
     if not relevant:
         return 1.0 if not retrieved[:k] else 0.0
@@ -76,8 +73,7 @@ def recall_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
 
 
 def f1_score(precision: float, recall: float) -> float:
-    """
-    Calculate F1 score from precision and recall.
+    """Calculate F1 score from precision and recall.
 
     F1 score is the harmonic mean of precision and recall, providing a
     balanced measure between the two metrics.
@@ -97,15 +93,15 @@ def f1_score(precision: float, recall: float) -> float:
         0.6857142857142857
         >>> f1_score(0.0, 0.0)
         0.0
+
     """
     if precision + recall == 0:
         return 0.0
     return 2 * (precision * recall) / (precision + recall)
 
 
-def mrr_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
-    """
-    Calculate Mean Reciprocal Rank (MRR) at k for retrieval evaluation.
+def mrr_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
+    """Calculate Mean Reciprocal Rank (MRR) at k for retrieval evaluation.
 
     MRR measures the ranking quality by taking the reciprocal of the rank
     of the first relevant document found in the top-k results.
@@ -126,6 +122,7 @@ def mrr_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
         0.5  # First relevant at rank 2, so 1/2
         >>> mrr_at_k(["1.1", "2.1"], {"1.1"}, 2)
         1.0  # First relevant at rank 1, so 1/1
+
     """
     retrieved_at_k = retrieved[:k]
     for i, doc_id in enumerate(retrieved_at_k):
@@ -134,9 +131,8 @@ def mrr_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
     return 0.0
 
 
-def map_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
-    """
-    Calculate Mean Average Precision (MAP) at k for retrieval evaluation.
+def map_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
+    """Calculate Mean Average Precision (MAP) at k for retrieval evaluation.
 
     MAP measures the overall ranking quality by averaging the precision
     scores at each position where a relevant document is found.
@@ -155,6 +151,7 @@ def map_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
     Examples:
         >>> map_at_k(["1.1", "2.1", "1.2"], {"1.1", "1.2"}, 3)
         0.75  # Precision at rank 1: 1.0, at rank 3: 0.5; avg: 0.75
+
     """
     if not relevant:
         return 0.0
@@ -170,9 +167,8 @@ def map_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
     return sum(precisions) / len(relevant)
 
 
-def hit_rate_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
-    """
-    Calculate Hit Rate@k for retrieval evaluation.
+def hit_rate_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
+    """Calculate Hit Rate@k for retrieval evaluation.
 
     Hit Rate@k is a binary metric that indicates whether at least one
     relevant document was found in the top-k results.
@@ -193,14 +189,14 @@ def hit_rate_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
         0.0  # No relevant documents found
         >>> hit_rate_at_k(["1.1", "2.1"], {"1.1"}, 2)
         1.0  # At least one relevant document found
+
     """
     retrieved_at_k = retrieved[:k]
     return 1.0 if any(doc_id in relevant for doc_id in retrieved_at_k) else 0.0
 
 
-def r_precision(retrieved: List[str], relevant: Set[str]) -> float:
-    """
-    Calculate R-Precision for retrieval evaluation.
+def r_precision(retrieved: list[str], relevant: set[str]) -> float:
+    """Calculate R-Precision for retrieval evaluation.
 
     R-Precision is the precision at rank R, where R is the number of
     relevant documents for the query.
@@ -220,6 +216,7 @@ def r_precision(retrieved: List[str], relevant: Set[str]) -> float:
         1.0  # 2 relevant docs, both found in top 2
         >>> r_precision(["2.1", "1.1", "3.1"], {"1.1", "1.2"})
         0.5  # 2 relevant docs, only 1 found in top 2
+
     """
     r = len(relevant)
     if r == 0:
@@ -228,8 +225,7 @@ def r_precision(retrieved: List[str], relevant: Set[str]) -> float:
 
 
 def parse_chunk_label(label: str) -> tuple[int, int]:
-    """
-    Parse a chunk label string in format "X.Y" and return (document_id, page_number).
+    """Parse a chunk label string in format "X.Y" and return (document_id, page_number).
 
     Args:
         label: Chunk label string in format "X.Y" where X is document ID and Y is page number
@@ -242,6 +238,7 @@ def parse_chunk_label(label: str) -> tuple[int, int]:
         (1, 13)
         >>> parse_chunk_label("42.5")
         (42, 5)
+
     """
     try:
         doc_id_str, page_str = label.split(".")
@@ -250,9 +247,8 @@ def parse_chunk_label(label: str) -> tuple[int, int]:
         raise ValueError(f"Invalid chunk label format: {label}. Expected format: 'X.Y'")
 
 
-def ndcg_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
-    """
-    Calculate Normalized Discounted Cumulative Gain (NDCG) at k.
+def ndcg_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
+    """Calculate Normalized Discounted Cumulative Gain (NDCG) at k.
 
     NDCG measures the ranking quality by considering both the relevance
     of documents and their positions in the ranked list, with a discount
@@ -274,9 +270,10 @@ def ndcg_at_k(retrieved: List[str], relevant: Set[str], k: int) -> float:
     Examples:
         >>> ndcg_at_k(["1.1", "2.1", "1.2"], {"1.1", "1.2"}, 3)
         0.8154648767857288  # NDCG with relevance 1 for relevant docs
+
     """
 
-    def dcg(rel: List[int]) -> float:
+    def dcg(rel: list[int]) -> float:
         """Calculate Discounted Cumulative Gain."""
         return sum((2**r - 1) / math.log2(i + 2) for i, r in enumerate(rel))
 

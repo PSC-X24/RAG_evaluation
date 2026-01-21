@@ -1,8 +1,9 @@
 ## Script to download datasets systematically
 
 import argparse
-from huggingface_hub import snapshot_download
+
 from dotenv import load_dotenv
+from huggingface_hub import snapshot_download
 
 load_dotenv()
 
@@ -32,9 +33,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if not args.dataset:
-        print(
-            "Error: No dataset specified. Use --dataset to specify one or more datasets."
-        )
+        print("Error: No dataset specified. Use --dataset to specify one or more datasets.")
         parser.print_help()
         exit(1)
 

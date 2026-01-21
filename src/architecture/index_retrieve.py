@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 
-from .chunking import Chunk
+from .Chunking import Chunk
 
 
 class Database(ABC):
@@ -8,12 +8,12 @@ class Database(ABC):
 
     @abstractmethod
     def serialize(self) -> bytes:
-        """Serializes the database to a savable binary format."""
+        """Serialize the database to a savable binary format."""
         pass
 
     @abstractmethod
     def deserialize(self, data: bytes):
-        """Deserializes the database from a binary format."""
+        """Deserialize the database from a binary format."""
         pass
 
 
@@ -29,7 +29,7 @@ class IndexerRetriever(ABC):
 
     @abstractmethod
     def index(self, chunks: list[Chunk]):
-        """Adds the input chunks into its own database.
+        """Add the input chunks into its own database.
 
         Args:
             chunks: The input chunks to be indexed.
@@ -38,7 +38,7 @@ class IndexerRetriever(ABC):
         pass
 
     def load_database(self, data: bytes):
-        """Loads the database from serialized data.
+        """Load the database from serialized data.
 
         Args:
             data: The serialized database data.
@@ -48,7 +48,7 @@ class IndexerRetriever(ABC):
 
     @abstractmethod
     def retrieve(self, query: str) -> list[Chunk]:
-        """Retrieves in its database according to user query.
+        """Retrieve in its database according to user query.
 
         Args:
             query: The query to retrieve data.

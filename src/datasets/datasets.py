@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-import json
 import csv
+import json
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+
 from tqdm import tqdm
 
-from src.models import RagDataset, RagDatasetQuestion, ValidationScores, SourceDocument
+from src.models import RagDataset, RagDatasetQuestion, SourceDocument, ValidationScores
 
 DATA_DIR = Path("data")
 DATASET_JSON_FILENAME = "dataset.json"
 
 
-def load_dataset(dataset_name: str) -> Optional[RagDataset]:
-    """
-    Load a dataset from its JSON file.
+def load_dataset(dataset_name: str) -> RagDataset | None:
+    """Load a dataset from its JSON file.
 
     Args:
         dataset_name: Name of the dataset to load
@@ -25,6 +24,7 @@ def load_dataset(dataset_name: str) -> Optional[RagDataset]:
         FileNotFoundError: If dataset.json file doesn't exist
         ValueError: If dataset name is not valid
         json.JSONDecodeError: If JSON file is malformed
+
     """
     # Check if dataset directory exists
     if not (DATA_DIR / dataset_name).exists():
@@ -37,7 +37,7 @@ def load_dataset(dataset_name: str) -> Optional[RagDataset]:
         raise FileNotFoundError(f"Dataset file not found: {dataset_path}")
 
     try:
-        with open(dataset_path, "r", encoding="utf-8") as f:
+        with open(dataset_path, encoding="utf-8") as f:
             dataset_json = json.load(f)
 
         # Extract dataset info
@@ -74,9 +74,7 @@ def load_dataset(dataset_name: str) -> Optional[RagDataset]:
 
 # Available datasets configuration
 def _is_dataset_complete(dataset_name: str) -> bool:
-    """
-    Check if a dataset is complete (all files in index.csv exist).
-    """
+    """Check if a dataset is complete (all files in index.csv exist)."""
     try:
         dataset_dir = DATA_DIR / dataset_name
         index_file = dataset_dir / "index.csv"
@@ -85,7 +83,7 @@ def _is_dataset_complete(dataset_name: str) -> bool:
         if not index_file.exists() or not documents_dir.exists():
             return False
 
-        with open(index_file, "r", encoding="utf-8") as f:
+        with open(index_file, encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 filename = row["title"] + row["extension"]
@@ -96,18 +94,18 @@ def _is_dataset_complete(dataset_name: str) -> bool:
         return False
 
 
-def _load_validation_scores(validation_data: Dict) -> ValidationScores:
-    """
-    Load validation scores from JSON data.
+def _load_validation_scores(validation_data: dict) -> ValidationScores:
+    """Load validation scores from JSON data.
 
     Args:
         validation_data: Dictionary containing validation scores
 
     Returns:
         ValidationScores object
+
     """
 
-    def get_score_or_default(data: Dict, key: str, default: int = -1) -> int:
+    def get_score_or_default(data: dict, key: str, default: int = -1) -> int:
         """Get score value, handling None/null values by setting to default."""
         value = data.get(key, default)
         return default if value is None else value
@@ -122,11 +120,8 @@ def _load_validation_scores(validation_data: Dict) -> ValidationScores:
     )
 
 
-def _load_dataset_question(
-    question_data: Dict, dataset_name: str
-) -> RagDatasetQuestion:
-    """
-    Load a single dataset question from JSON data.
+def _load_dataset_question(question_data: dict, dataset_name: str) -> RagDatasetQuestion:
+    """Load a single dataset question from JSON data.
 
     Args:
         question_data: Dictionary containing question data
@@ -134,6 +129,7 @@ def _load_dataset_question(
 
     Returns:
         RagDatasetQuestion object
+
     """
     return RagDatasetQuestion(
         member_of_dataset=dataset_name,
@@ -142,19 +138,16 @@ def _load_dataset_question(
         question=question_data["question"],
         answer=question_data["answer"],
         relevant_chunks=question_data.get("relevant_chunks", []),
-        validation_scores=_load_validation_scores(
-            question_data.get("validation_scores", {})
-        ),
+        validation_scores=_load_validation_scores(question_data.get("validation_scores", {})),
     )
 
 
 def load_documents_from_dataset(
     dataset_name: str,
     verbose: bool = True,
-    target_files: Optional[Set[str]] = None,
-) -> List[SourceDocument]:
-    """
-    Load documents from a dataset's index.csv and process them.
+    target_files: set[str] | None = None,
+) -> list[SourceDocument]:
+    """Load documents from a dataset's index.csv and process them.
 
     Args:
         dataset_name (str): Name of the dataset to load documents from.
@@ -167,6 +160,7 @@ def load_documents_from_dataset(
     Raises:
         FileNotFoundError: If dataset directory or index.csv doesn't exist.
         ValueError: If dataset name is not valid.
+
     """
     if not (DATA_DIR / dataset_name).exists():
         raise ValueError(f"Dataset '{dataset_name}' not found in {DATA_DIR}")
@@ -187,7 +181,7 @@ def load_documents_from_dataset(
     # Load index.csv to get document metadata
     doc_entries = []
     try:
-        with open(index_file, "r", encoding="utf-8") as f:
+        with open(index_file, encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 doc_entries.append(
@@ -226,7 +220,7 @@ def load_documents_from_dataset(
 
         try:
             if extension.lower() == ".txt":
-                with open(fpath, "r", encoding="utf-8") as f:
+                with open(fpath, encoding="utf-8") as f:
                     content = f.read()
                 doc = SourceDocument(
                     id=doc_id,
@@ -239,7 +233,7 @@ def load_documents_from_dataset(
                 )
                 docs.append(doc)
             elif extension.lower() == ".md":
-                with open(fpath, "r", encoding="utf-8") as f:
+                with open(fpath, encoding="utf-8") as f:
                     content = f.read()
                 doc = SourceDocument(
                     id=doc_id,

@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 
-from src.datasets.datasets import load_dataset
 from src.baseline.mistralRAG import MistralRAG
+from src.datasets.datasets import load_dataset
 from src.evaluation.evaluator import evaluate_metrics_for_dataset
 
 if __name__ == "__main__":

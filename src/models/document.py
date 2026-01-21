@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional
-from pydantic import BaseModel
+
 import langchain_core.documents
+from pydantic import BaseModel
 
 
 ##################################################
@@ -23,20 +23,21 @@ class Chunk:
         document_id: Optional document ID (for evaluation).
         document_title: Optional document title (for evaluation).
         page_span: Optional list of page numbers this chunk covers (for evaluation).
+
     """
 
     content: str
     metadata: dict = field(default_factory=dict)
-    document_id: Optional[int] = None  # For evaluation
-    document_title: Optional[str] = None  # For evaluation
-    page_span: Optional[List[int]] = None  # For evaluation
+    document_id: int | None = None  # For evaluation
+    document_title: str | None = None  # For evaluation
+    page_span: list[int] | None = None  # For evaluation
 
     def get_content(self) -> str:
-        """Returns the content of the chunk."""
+        """Return the content of the chunk."""
         return self.content
 
-    def get_labels(self) -> List[str]:
-        """Returns the labels of a chunk: list containing document_id.page_number.
+    def get_labels(self) -> list[str]:
+        """Return the labels of a chunk: list containing document_id.page_number.
 
         Used for evaluation. Example: ["1.2", "1.3"] for multi-page chunks,
         or ["5.0"] if no page number.
@@ -44,12 +45,8 @@ class Chunk:
         if not self.document_id:
             return []
         if self.page_span:
-            return [
-                f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_span)
-            ]
-        return [
-            f"{self.document_id}.0"
-        ]  # page 0 by default, representing the whole document
+            return [f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_span)]
+        return [f"{self.document_id}.0"]  # page 0 by default, representing the whole document
 
 
 @dataclass
@@ -91,8 +88,8 @@ class SourceDocument(BaseModel):
     complete_content: str  # Full content of the document
     extension: str  # File extension from index.csv
     description: str  # Description of the document
-    labels: List[str]  # List of labels contained in the document
-    pages_content: List[str] = []  # List of the content of a given page
+    labels: list[str]  # List of labels contained in the document
+    pages_content: list[str] = []  # List of the content of a given page
 
     @property
     def filename(self) -> str:
@@ -110,9 +107,7 @@ class SourceDocument(BaseModel):
         }
 
     def cast_to_langchain(self):
-        """
-        Casts a SourceDocument into a langchain.Document object.
-        """
+        """Casts a SourceDocument into a langchain.Document object."""
         document = langchain_core.documents.Document(
             page_content=self.complete_content,
             metadata={"id": self.id, "context": self.description, "title": self.title},
@@ -128,5 +123,5 @@ class ChunkedDocument:
     resulting from chunking a SourceDocument.
     """
 
-    chunks: List[Chunk]
+    chunks: list[Chunk]
     metadata: dict = field(default_factory=dict)

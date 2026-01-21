@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-from typing import Any, List, Dict, Optional
 
 try:
     from typing import override  # type: ignore[attr-defined]
@@ -10,25 +9,24 @@ except ImportError:
         return func
 
 
-from pydantic import BaseModel
+import threading
+import time
 from abc import ABC, abstractmethod
 from datetime import datetime
-import time
 
 import langchain_core.documents
-
-import threading
+from pydantic import BaseModel
 
 
 class RateLimiter:
     """Simple rate limiter for API calls."""
 
     def __init__(self, max_calls_per_second: float = 1.0):
-        """
-        Initialize rate limiter.
+        """Initialize rate limiter.
 
         Args:
             max_calls_per_second: Maximum number of API calls allowed per second
+
         """
         self.max_calls_per_second = max_calls_per_second
         self.last_call_time = 0
@@ -51,30 +49,26 @@ class RateLimiter:
 class Scores(BaseModel):
     """Scores for retrieval metrics."""
 
-    precision: Optional[float] = None
-    recall: Optional[float] = None
-    f1: Optional[float] = None
-    ndcg: Optional[float] = None
-    mrr: Optional[float] = None
-    map: Optional[float] = None
-    hit_rate: Optional[float] = None
-    r_precision: Optional[float] = None
+    precision: float | None = None
+    recall: float | None = None
+    f1: float | None = None
+    ndcg: float | None = None
+    mrr: float | None = None
+    map: float | None = None
+    hit_rate: float | None = None
+    r_precision: float | None = None
 
 
 ###########################################################
 ############# Question Answer objects #####################
 ###########################################################
 class RagAnswer(BaseModel):
-    """Elementary RAG answer to a question"""
+    """Elementary RAG answer to a question."""
 
     answer: str  # raw answer
-    retrieved_chunks: List[
-        str
-    ]  # chunks retrieved by a RAG pipeline for a given question
-    k: Optional[int] = (
-        None  # number of chunks that were supposed to be retrieved (top_k parameter)
-    )
-    scores: Optional[Scores] = None  # optional retrieval metrics scores
+    retrieved_chunks: list[str]  # chunks retrieved by a RAG pipeline for a given question
+    k: int | None = None  # number of chunks that were supposed to be retrieved (top_k parameter)
+    scores: Scores | None = None  # optional retrieval metrics scores
 
     def __str__(self) -> str:
         out = f"Answer: {self.answer}\n"
@@ -83,11 +77,9 @@ class RagAnswer(BaseModel):
         return out
 
     def __repr__(self) -> str:
-        return (
-            f"RagAnswer(answer={self.answer}, retrieved_chunks={self.retrieved_chunks})"
-        )
+        return f"RagAnswer(answer={self.answer}, retrieved_chunks={self.retrieved_chunks})"
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "answer": self.answer,
@@ -97,7 +89,7 @@ class RagAnswer(BaseModel):
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagAnswer":
+    def from_json(cls, data: dict[str, object]) -> "RagAnswer":
         """Create from JSON-serializable dictionary."""
         scores_data = data.get("scores")
         scores = Scores(**scores_data) if scores_data else None
@@ -111,7 +103,7 @@ class RagAnswer(BaseModel):
 
 
 class RagQuestion(BaseModel):
-    """Elementary RAG question"""
+    """Elementary RAG question."""
 
     question: str
 
@@ -122,12 +114,12 @@ class RagQuestion(BaseModel):
     def __repr__(self) -> str:
         return f"RagQuestion(question={self.question})"
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {"question": self.question}
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagQuestion":
+    def from_json(cls, data: dict[str, object]) -> "RagQuestion":
         """Create from JSON-serializable dictionary."""
         return cls(question=data["question"])
 
@@ -139,11 +131,14 @@ class RagQuestion(BaseModel):
 
 ################## Dataset Questions ######################
 class ValidationScores(BaseModel):
-    """Scores from 1 to 10 given to a generated question to assess its quality
-    question_clarity: How clear, neutral, and unambiguous is the question?
-    chunk_relevance: Does the provided context chunk contain enough information to fully answer the question?
-    answer_accuracy: Is the generated answer factually correct according to the context chunk?
-    overall_quality: Your holistic score considering all of the above.
+    """Scores from 1 to 10 given to a generated question to assess its quality.
+
+    Attributes:
+        question_clarity: How clear, neutral, and unambiguous is the question?
+        chunk_relevance: Does the provided context chunk contain enough information to fully answer the question?
+        answer_accuracy: Is the generated answer factually correct according to the context chunk?
+        overall_quality: Your holistic score considering all of the above.
+
     """
 
     overall_quality: int
@@ -151,9 +146,11 @@ class ValidationScores(BaseModel):
     chunk_relevance: int
     answer_accuracy: int
     rationale: str  # generated rationale for the given scores
-    reviewed_by_human: bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    reviewed_by_human: (
+        bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    )
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "overall_quality": self.overall_quality,
@@ -165,7 +162,7 @@ class ValidationScores(BaseModel):
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "ValidationScores":
+    def from_json(cls, data: dict[str, object]) -> "ValidationScores":
         """Create from JSON-serializable dictionary."""
         return cls(
             overall_quality=data["overall_quality"],
@@ -178,19 +175,17 @@ class ValidationScores(BaseModel):
 
 
 class RagDatasetQuestion(RagQuestion):
-    """A single question from a dataset"""
+    """A single question from a dataset."""
 
     member_of_dataset: str  # which dataset this questions is from
     id: str  # unique id given to the question
     context: str  # context that was used to generate the question
     question: str  # question generated from context
     answer: str  # expected answer to the question based on the context
-    relevant_chunks: List[
-        str
-    ]  # list of the relevant chunks expected to be retrieved for that question.
+    relevant_chunks: list[str]  # list of the relevant chunks expected to be retrieved for that question.
     validation_scores: ValidationScores
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "member_of_dataset": self.member_of_dataset,
@@ -203,7 +198,7 @@ class RagDatasetQuestion(RagQuestion):
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagDatasetQuestion":
+    def from_json(cls, data: dict[str, object]) -> "RagDatasetQuestion":
         """Create from JSON-serializable dictionary."""
         return cls(
             member_of_dataset=data["member_of_dataset"],
@@ -218,17 +213,15 @@ class RagDatasetQuestion(RagQuestion):
 
 ################### Dataset Answers #######################
 class RagDatasetAnswer(RagAnswer):
-    """Answer to a question from a specific dataset"""
+    """Answer to a question from a specific dataset."""
 
     member_of_dataset: str  # which dataset this answer is from
     question_id: str  # the id of the question that was asked
     answer: str  # answer to the question_id from dataset
-    retrieved_chunks: List[str]  # the chunks retrieved from a RAG
-    relevant_chunks: List[
-        str
-    ] = []  # expected relevant chunks for this question (from dataset)
+    retrieved_chunks: list[str]  # the chunks retrieved from a RAG
+    relevant_chunks: list[str] = []  # expected relevant chunks for this question (from dataset)
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "member_of_dataset": self.member_of_dataset,
@@ -241,7 +234,7 @@ class RagDatasetAnswer(RagAnswer):
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagDatasetAnswer":
+    def from_json(cls, data: dict[str, object]) -> "RagDatasetAnswer":
         """Create from JSON-serializable dictionary."""
         scores_data = data.get("scores")
         scores = Scores(**scores_data) if scores_data else None
@@ -258,13 +251,13 @@ class RagDatasetAnswer(RagAnswer):
 
 
 class RagDatasetAnswers(BaseModel):
-    """RAG pipeline answers to the questions of a given dataset"""
+    """RAG pipeline answers to the questions of a given dataset."""
 
     dataset_name: str  # Name of the dataset the answers are from
     timestamp: str  # When was the answer created
-    answers: Dict[str, RagDatasetAnswer]
+    answers: dict[str, RagDatasetAnswer]
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "dataset_name": self.dataset_name,
@@ -273,28 +266,25 @@ class RagDatasetAnswers(BaseModel):
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagDatasetAnswers":
+    def from_json(cls, data: dict[str, object]) -> "RagDatasetAnswers":
         """Create from JSON-serializable dictionary."""
         return cls(
             dataset_name=data["dataset_name"],
             timestamp=data["timestamp"],
-            answers={
-                qid: RagDatasetAnswer.from_json(answer_data)
-                for qid, answer_data in data["answers"].items()
-            },
+            answers={qid: RagDatasetAnswer.from_json(answer_data) for qid, answer_data in data["answers"].items()},
         )
 
 
 class RagDatasetResults(BaseModel):
-    """Results of a RAG pipeline on multiple datasets"""
+    """Results of a RAG pipeline on multiple datasets."""
 
     rag_name: str  # name of the rag system
     version: str  # version of the rag system
     creation_date: str  # when were the results first created
     last_update: str  # when were the results last updated
-    datasets: Dict[str, RagDatasetAnswers]  # the datasets the rag was evaluated on
+    datasets: dict[str, RagDatasetAnswers]  # the datasets the rag was evaluated on
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "rag_name": self.rag_name,
@@ -302,13 +292,12 @@ class RagDatasetResults(BaseModel):
             "creation_date": self.creation_date,
             "last_update": self.last_update,
             "datasets": {
-                dataset_name: dataset_answers.to_json()
-                for dataset_name, dataset_answers in self.datasets.items()
+                dataset_name: dataset_answers.to_json() for dataset_name, dataset_answers in self.datasets.items()
             },
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagDatasetResults":
+    def from_json(cls, data: dict[str, object]) -> "RagDatasetResults":
         """Create from JSON-serializable dictionary."""
         return cls(
             rag_name=data["rag_name"],
@@ -324,7 +313,7 @@ class RagDatasetResults(BaseModel):
 
 #################### Dataset Object #######################
 class RagDataset(BaseModel):
-    """Dataset to evaluate a RAG pipeline
+    """Dataset to evaluate a RAG pipeline.
 
     Attributes:
         dataset_name (str): Name of the dataset.
@@ -335,6 +324,7 @@ class RagDataset(BaseModel):
         reviewed_by_human (bool): True if created or reviewed by humans.
         total_questions (int): Number of questions present in the dataset.
         questions (Dict[str, RagDatasetQuestion]): The questions in the dataset.
+
     """
 
     dataset_name: str  # name of the dataset
@@ -342,12 +332,14 @@ class RagDataset(BaseModel):
     description: str  # description of the dataset
     creation_date: str  # date that the dataset was created
     created_by: str  # AI or Human
-    reviewed_by_human: bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    reviewed_by_human: (
+        bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    )
     total_questions: int  # number of questions present in the dataset
-    questions: Dict[str, "RagDatasetQuestion"]  # the questions in the dataset
+    questions: dict[str, "RagDatasetQuestion"]  # the questions in the dataset
     lang: str = "en"  # language of the dataset
 
-    def sample_question(self, k: int = 1) -> List["RagDatasetQuestion"]:
+    def sample_question(self, k: int = 1) -> list["RagDatasetQuestion"]:
         """Return a random sample of k different questions.
 
         Args:
@@ -355,27 +347,27 @@ class RagDataset(BaseModel):
 
         Returns:
             List[RagDatasetQuestion]: List of randomly sampled questions.
+
         """
         import random
 
         idx = random.sample(list(self.questions.keys()), k=k)
         return [self.questions[qid] for qid in idx]
 
-    def get_question(
-        self, question_id: str, default: Any = None
-    ) -> "RagDatasetQuestion":
+    def get_question(self, question_id: str, default: object = None) -> "RagDatasetQuestion":
         """Retrieve a question by its ID using the .get() method.
 
         Args:
             question_id (str): The ID of the question to retrieve.
-            default (Any): The default value to return if question not found.
+            default (object): The default value to return if question not found.
 
         Returns:
             RagDatasetQuestion: The question object if found, else default.
+
         """
         return self.questions.get(question_id, default)
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "dataset_name": self.dataset_name,
@@ -386,13 +378,11 @@ class RagDataset(BaseModel):
             "reviewed_by_human": self.reviewed_by_human,
             "total_questions": self.total_questions,
             "lang": self.lang,
-            "questions": {
-                qid: question.to_json() for qid, question in self.questions.items()
-            },
+            "questions": {qid: question.to_json() for qid, question in self.questions.items()},
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagDataset":
+    def from_json(cls, data: dict[str, object]) -> "RagDataset":
         """Create from JSON-serializable dictionary."""
         return cls(
             dataset_name=data["dataset_name"],
@@ -404,8 +394,7 @@ class RagDataset(BaseModel):
             total_questions=data["total_questions"],
             lang=data.get("lang", "en"),
             questions={
-                qid: RagDatasetQuestion.from_json(question_data)
-                for qid, question_data in data["questions"].items()
+                qid: RagDatasetQuestion.from_json(question_data) for qid, question_data in data["questions"].items()
             },
         )
 
@@ -421,17 +410,14 @@ class Document(BaseModel):
     extension: str  # File extension from index.csv
     complete_content: str
     description: str
-    labels: List[str]
-    pages_content: List[str] = []
+    labels: list[str]
+    pages_content: list[str] = []
     language: str = "ENG"
-    created_ts: Optional[datetime] = datetime.now()
-    modified_ts: Optional[datetime] = datetime.now()
+    created_ts: datetime | None = datetime.now()
+    modified_ts: datetime | None = datetime.now()
 
     def cast_to_langchain(self):
-        """
-        Casts a Document class object into a langchain.Document object
-        """
-
+        """Casts a Document class object into a langchain.Document object."""
         document = langchain_core.documents.Document(
             page_content=self.complete_content,
             metadata={"id": self.id, "context": self.description, "title": self.title},
@@ -453,6 +439,7 @@ class DocumentChunk(BaseModel):
         page_numbers: List of page numbers this chunk covers.
         created_ts: Timestamp when the chunk was created (ISO format string).
         modified_ts: Timestamp when the chunk was last modified (ISO format string).
+
     """
 
     id: int | str
@@ -460,10 +447,10 @@ class DocumentChunk(BaseModel):
     document_title: str
     type: str
     text_content: str = ""
-    context_description: Optional[dict | str] = None
-    page_numbers: Optional[List[int]] = None  # Track which pages this chunk covers
-    created_ts: Optional[str] = None
-    modified_ts: Optional[str] = None
+    context_description: dict | str | None = None
+    page_numbers: list[int] | None = None  # Track which pages this chunk covers
+    created_ts: str | None = None
+    modified_ts: str | None = None
 
     def __init__(self, **data):
         super().__init__(**data)
@@ -473,22 +460,17 @@ class DocumentChunk(BaseModel):
         if self.modified_ts is None:
             self.modified_ts = datetime.now().isoformat()
 
-    def get_labels(self) -> List[str]:
-        """Returns the labels of a chunk: list containing document_id.page_number for every page_number it is.
+    def get_labels(self) -> list[str]:
+        """Return the labels of a chunk: list containing document_id.page_number for every page_number it is.
+
         Example: ["1.2", "6.6"] or ["5.0"] if no page number.
         """
         if self.page_numbers:
-            return [
-                f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_numbers)
-            ]
-        return [
-            f"{self.document_id}.0"
-        ]  # page 0 by default, representing the whole document
+            return [f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_numbers)]
+        return [f"{self.document_id}.0"]  # page 0 by default, representing the whole document
 
-    def chunk_document(document: Document) -> list:
-        """
-        Chunks a Document class object given the chunk_size and chunk_overlap arguments
-        """
+    def chunk_document(self, document: Document) -> list:
+        """Chunks a Document class object given the chunk_size and chunk_overlap arguments."""
         try:
             res = [
                 DocumentChunk(
@@ -508,10 +490,7 @@ class DocumentChunk(BaseModel):
             raise
 
     def cast_to_langchain(self):
-        """
-        Casts a DocumentChunk class object into a langchain.Document object
-        """
-
+        """Casts a DocumentChunk class object into a langchain.Document object."""
         document = langchain_core.documents.Document(
             page_content=self.text_content,
             metadata={"id": self.id, "context": self.context_description},
@@ -524,7 +503,7 @@ class DocumentChunk(BaseModel):
 # RAG Classes
 ###########################################################
 class RAG(ABC):
-    """Abstract class that represents a RAG pipeline"""
+    """Abstract class that represents a RAG pipeline."""
 
     name: str
 
@@ -533,36 +512,32 @@ class RAG(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def create_index_from_filename(filename: str):
-        """Create the index from the filename"""
+    def create_index_from_filename(self, filename: str):
+        """Create the index from the filename."""
         raise NotImplementedError
 
     @abstractmethod
-    def create_index_from_directory(directory_name: str):
-        """Create the index from the directory_name"""
+    def create_index_from_directory(self, directory_name: str):
+        """Create the index from the directory_name."""
         raise NotImplementedError
 
     @abstractmethod
-    def create_index_from_dataset(dataset_name: str):
-        """Create the index from a dataset by name"""
+    def create_index_from_dataset(self, dataset_name: str):
+        """Create the index from a dataset by name."""
         raise NotImplementedError
 
     @abstractmethod
-    def retrieve(question: RagQuestion) -> RagAnswer:
-        """Retrieves the answer to the question and returns a RagAnswer"""
+    def retrieve(self, question: RagQuestion) -> RagAnswer:
+        """Retrieve the answer to the question and returns a RagAnswer."""
         raise NotImplementedError
 
     @abstractmethod
-    def retrieve_dataset(dataset: RagDataset) -> RagDatasetAnswers:
-        """Responds to every question in the dataset"""
+    def retrieve_dataset(self, dataset: RagDataset) -> RagDatasetAnswers:
+        """Responds to every question in the dataset."""
         raise NotImplementedError
 
-    def run_multiple_datasets(
-        self, dataset_names: List[str], save_results: bool = True
-    ) -> "RagDatasetResults":
-        """
-        Run RAG evaluation on multiple datasets and optionally save results.
-        This method can be shared across all RAG implementations.
+    def run_multiple_datasets(self, dataset_names: list[str], save_results: bool = True) -> "RagDatasetResults":
+        """Run RAG evaluation on multiple datasets and optionally save results. This method can be shared across all RAG implementations.
 
         Args:
             dataset_names: List of dataset names to evaluate
@@ -570,9 +545,12 @@ class RAG(ABC):
 
         Returns:
             RagDatasetResults: Combined results from all datasets
+
         """
-        from src.datasets.datasets import load_dataset
         from datetime import datetime
+
+        from src.datasets.datasets import load_dataset
+
         all_results = {}
 
         for dataset_name in dataset_names:

@@ -1,21 +1,17 @@
-from typing import Optional, List, Dict, Any
 from dataclasses import asdict
+
 from pydantic import BaseModel
 
 from .scores import Scores
 
 
 class RagAnswer(BaseModel):
-    """Elementary RAG answer to a question"""
+    """Elementary RAG answer to a question."""
 
     answer: str  # raw answer
-    retrieved_chunks: List[
-        str
-    ]  # chunks retrieved by a RAG pipeline for a given question
-    k: Optional[int] = (
-        None  # number of chunks that were supposed to be retrieved (top_k parameter)
-    )
-    scores: Optional[Scores] = None  # retrieval metrics scores
+    retrieved_chunks: list[str]  # chunks retrieved by a RAG pipeline for a given question
+    k: int | None = None  # number of chunks that were supposed to be retrieved (top_k parameter)
+    scores: Scores | None = None  # retrieval metrics scores
 
     def __str__(self) -> str:
         out = f"Answer: {self.answer}\n"
@@ -23,11 +19,9 @@ class RagAnswer(BaseModel):
         return out
 
     def __repr__(self) -> str:
-        return (
-            f"RagAnswer(answer={self.answer}, retrieved_chunks={self.retrieved_chunks})"
-        )
+        return f"RagAnswer(answer={self.answer}, retrieved_chunks={self.retrieved_chunks})"
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {
             "answer": self.answer,
@@ -37,7 +31,7 @@ class RagAnswer(BaseModel):
         }
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagAnswer":
+    def from_json(cls, data: dict[str, object]) -> "RagAnswer":
         """Create from JSON-serializable dictionary."""
         scores_data = data.get("scores")
         scores = Scores(**scores_data) if scores_data else None
@@ -51,7 +45,7 @@ class RagAnswer(BaseModel):
 
 
 class RagQuestion(BaseModel):
-    """Elementary RAG question"""
+    """Elementary RAG question."""
 
     question: str
 
@@ -62,11 +56,11 @@ class RagQuestion(BaseModel):
     def __repr__(self) -> str:
         return f"RagQuestion(question={self.question})"
 
-    def to_json(self) -> Dict[str, Any]:
+    def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
         return {"question": self.question}
 
     @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> "RagQuestion":
+    def from_json(cls, data: dict[str, object]) -> "RagQuestion":
         """Create from JSON-serializable dictionary."""
         return cls(question=data["question"])

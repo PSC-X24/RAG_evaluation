@@ -1,11 +1,11 @@
 from datetime import datetime
 
-from .Chunking import Chunker
-from .IndexRetrieve import IndexerRetriever
-from .Inference import Inference
+from src.models import RagDataset, RagDatasetAnswer, RagDatasetAnswers
 from src.models.document import SourceDocument
-from src.models import RagDataset, RagDatasetAnswers, RagDatasetAnswer
 
+from .Chunking import Chunker
+from .index_retrieve import IndexerRetriever
+from .Inference import Inference
 
 # TODO : add function to save database
 
@@ -29,7 +29,7 @@ class RAG:
         self.inference = inference
 
     def initialize_from_documents(self, documents: list[SourceDocument]):
-        """Initializes the RAG system from a list of documents.
+        """Initialize the RAG system from a list of documents.
 
         Args:
             documents: The input documents to initialize the RAG system.
@@ -42,7 +42,7 @@ class RAG:
         self.indexer_retriever.index(all_chunks)
 
     def initialize_from_serialized_database(self, data: bytes):
-        """Initializes the RAG system from a serialized database.
+        """Initialize the RAG system from a serialized database.
 
         Args:
             data: The serialized database data.
@@ -51,7 +51,7 @@ class RAG:
         self.indexer_retriever.load_database(data)
 
     def answer_question(self, input_question: str) -> str:
-        """Answers a question using the RAG system.
+        """Answer a question using the RAG system.
 
         Args:
             input_question: The input question.
@@ -65,13 +65,14 @@ class RAG:
         return answer
 
     def retrieve_dataset(self, dataset: RagDataset) -> RagDatasetAnswers:
-        """Retrieves answers for all questions in a dataset.
+        """Retrieve answers for all questions in a dataset.
 
         Args:
             dataset: The RagDataset containing questions to answer.
 
         Returns:
             RagDatasetAnswers containing answers for all questions in the dataset.
+
         """
         answers_dict = {}
 
@@ -80,9 +81,7 @@ class RAG:
             retrieved_chunks = self.indexer_retriever.retrieve(question.question)
 
             # Get answer text
-            answer_text = self.inference.infer_from_chunks(
-                question.question, retrieved_chunks
-            )
+            answer_text = self.inference.infer_from_chunks(question.question, retrieved_chunks)
 
             # Convert chunks to labels (list of strings like "1.2", "1.3")
             retrieved_chunk_labels = []

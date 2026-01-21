@@ -9,12 +9,11 @@ from __future__ import annotations
 import os
 import time
 
-from typing import List
-from mistralai import Mistral
 from dotenv import load_dotenv
+from mistralai import Mistral
 
-from src.architecture.Inference import Inference
 from src.architecture.Chunking import Chunk
+from src.architecture.Inference import Inference
 from src.classes import RateLimiter
 
 load_dotenv()
@@ -22,6 +21,8 @@ api_key = os.getenv("MISTRAL_API_KEY")
 
 
 class MistralInference(Inference):
+    """Define Mistral-based inference: constructs prompts from retrieved chunks and queries Mistral API."""
+
     def __init__(
         self,
         api_key: str = api_key,
@@ -34,7 +35,7 @@ class MistralInference(Inference):
         self.max_retries = max_retries
         self.rate_limiter = RateLimiter(max_calls_per_second=max_calls_per_second)
 
-    def _build_prompt(self, query: str, retrieved_chunks: List[Chunk]) -> str:
+    def _build_prompt(self, query: str, retrieved_chunks: list[Chunk]) -> str:
         context_sections = []
         for c in retrieved_chunks:
             # Skip chunks with no content
