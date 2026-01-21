@@ -54,12 +54,12 @@ def summarize_summary(text:str, llm:pipeline, language:str)->List[str]:
     return res
 
 def build_tree(text_chunks:List[str], llm:pipeline, cache_folder:str,
-               tokenizer:AutoTokenizer, overlap:int, merge_num:int, language:str):
+               tokenizer:AutoTokenizer, overlap:int, merge_num:int, language:str, recycle_cache:bool=False):
     '''
     Build the tree from the text.
     '''
     build_start_time = time.time()
-    if os.path.exists(os.path.join(cache_folder, "tree.json")):
+    if os.path.exists(os.path.join(cache_folder, "tree.json")) and recycle_cache:
         return load_cache_summary(os.path.join(cache_folder, "tree.json")), -1
 
     cache = {}
@@ -124,28 +124,56 @@ def build_tree(text_chunks:List[str], llm:pipeline, cache_folder:str,
 if __name__ == "__main__":
 
     from dotenv import load_dotenv
-
+    from mistralai import Mistral
     load_dotenv()
     api_key = os.getenv("MISTRAL_API_KEY")
 
-    tokenizer = AutoTokenizer.from_pretrained("mistralai/Mistral-7B-v0.1", trust_remote_code=True)
-    llm = pipeline("text-generation", model="mistralai/Mistral-7B-v0.1",
-                   trust_remote_code=True, device_map="auto", 
-                   temperature=0.1, max_new_tokens=2000)
-    sample_text = [
-        "John Doe, a software engineer at Google, visited New York last week. ",
-        "He met with Jane Smith from Microsoft to discuss a potential partnership. ",
-        "The meeting took place in the Empire State Building.",
-        "Later, John and Jane attended a tech conference in San Francisco.",
-        "They were joined by several other professionals from the tech industry, including Alice Johnson from Apple and Bob Brown from Amazon.",
-        "During the conference, they discussed the latest trends in artificial intelligence and cloud computing.",
-        "After the conference, John returned to New York while Jane headed back to Seattle.",
-        "They both looked forward to future collaborations between their companies."
-    ]
 
 
-tree, exectution_time = build_tree(text_chunks = sample_text, llm = llm, cache_folder = "src//baseline//E2graph_IndexerRetriever//cache",
+    class MistralPipelineWrapper:
+        def __init__(self, client: Mistral, model: str):
+            self.client = client
+            self.model = model
+
+        def __call__(self, prompt: str):
+            response = self.client.chat.complete(
+                model=self.model,
+                messages=[{"role":"user", "content":prompt}]
+            )
+            content = response.choices[0].message.content
+            return [{"generated_text": f"{prompt}{content}"}]
+
+    load_dotenv()
+    api_key = os.getenv("MISTRAL_API_KEY")
+    mistral_model = "mistral-medium"
+    mistral_client = Mistral(api_key=api_key)
+    llm = MistralPipelineWrapper(mistral_client, mistral_model)
+    tokenizer = AutoTokenizer.from_pretrained("mistralai/Mistral-7B-Instruct-v0.2")
+ 
+    
+    # sample_text = [
+    #     "John Doe, a software engineer at Google, visited New York last week. ",
+    #     "He met with Jane Smith from Microsoft to discuss a potential partnership. ",
+    #     "The meeting took place in the Empire State Building.",
+    #     "Later, John and Jane attended a tech conference in San Francisco.",
+    #     "They were joined by several other professionals from the tech industry, including Alice Johnson from Apple and Bob Brown from Amazon.",
+    #     "During the conference, they discussed the latest trends in artificial intelligence and cloud computing.",
+    #     "After the conference, John returned to New York while Jane headed back to Seattle.",
+    #     "They both looked forward to future collaborations between their companies."
+    # ]
+
+    nb_of_lines = 20
+
+    
+    with open("src//baseline//E2graph_IndexerRetriever//test_chunks//bible_extract.txt", "r", encoding="utf-8") as f:
+        lines = f.readlines()
+
+    sample_text = []
+    for i in range(0, len(lines), nb_of_lines):
+        sample_text.append("".join(lines[i:i+nb_of_lines]))
+
+    tree, exectution_time = build_tree(text_chunks = sample_text, llm = llm, cache_folder = "src//baseline//E2graph_IndexerRetriever//cache",
                tokenizer = tokenizer, overlap = 10, merge_num = 3, language = 'en')
 
-print(f"Tree building took {exectution_time} seconds.")
-print(tree)
+    print(f"Tree building took {exectution_time} seconds.")
+    print(tree)
