@@ -15,8 +15,8 @@ from dotenv import load_dotenv
 
 from src.architecture.RAG import RAG
 from src.baseline.baselineChunker import BaselineChunker
-from src.baseline.mistralRAG.mistralIndexerRetriever import MistralIndexerRetriever
 from src.baseline.mistralInference import MistralInference
+from src.baseline.mistralRAG.mistralIndexerRetriever import MistralIndexerRetriever
 from src.classes import Document
 from src.datasets.datasets import load_documents_from_dataset
 
@@ -42,11 +42,12 @@ class MistralRAG(RAG):
         super().__init__(chunker, indexer, inference)
 
     # Convenience initialization from dataset ---------------------------
-    def create_index_from_dataset(self, dataset_name: str):
+    # USE DIRECTLY initialize_from_documents, run "load_documents_from_dataset" outside of the RAG logic
+    """def create_index_from_dataset(self, dataset_name: str):
         documents = load_documents_from_dataset(dataset_name, verbose=False)
         if not documents:
             raise ValueError(f"No documents found for dataset '{dataset_name}'.")
-        self.initialize_from_documents(documents)
+        self.initialize_from_documents(documents)"""
 
     # Direct usage should call BaseRAG.answer_question(query: str) which
     # internally calls IndexerRetriever.retrieve and Inference.infer_from_chunks.

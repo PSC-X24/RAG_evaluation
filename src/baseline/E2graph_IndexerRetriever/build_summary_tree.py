@@ -125,8 +125,8 @@ def build_tree(
 
 
 if __name__ == "__main__":
-    from llm import llm_mistral_medium
-    from tokenizer import tokenizer_mistral_medium
+    from src.baseline.llm import llm_mistral_medium
+    from src.baseline.tokenizer import tokenizer_mistral_medium
 
     llm = llm_mistral_medium()
     tokenizer = tokenizer_mistral_medium()

@@ -1,14 +1,14 @@
 import os
 
-from llm import llm_mistral_medium
-from query import Retriever
-from tokenizer import tokenizer_mistral_7B
 from transformers import AutoTokenizer, pipeline
 
 from src.architecture.Chunking import Chunk
 from src.architecture.index_retrieve import Database, IndexerRetriever
 from src.baseline.E2graph_IndexerRetriever.build_summary_tree import build_tree
 from src.baseline.E2graph_IndexerRetriever.extract_graph import BERTExtractor, SpacyExtractor, extract_graph
+from src.baseline.E2graph_IndexerRetriever.query import Retriever
+from src.baseline.llm import llm_mistral_medium
+from src.baseline.tokenizer import tokenizer_mistral_7B
 
 
 class Summary_tree(Database):

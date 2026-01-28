@@ -5,7 +5,7 @@ import networkx as nx
 import numpy as np
 import torch
 from build_summary_tree import sequential_merge
-from embedder import mistral_embedder
+from src.baseline.embedder import mistral_embedder
 from extract_graph import Extractor
 from transformers import AutoTokenizer
 
