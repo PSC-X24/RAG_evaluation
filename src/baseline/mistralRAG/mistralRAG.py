@@ -14,9 +14,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from src.architecture.RAG import RAG
-from src.baseline.mistralRAG.baselineChunker import BaselineChunker
+from src.baseline.baselineChunker import BaselineChunker
 from src.baseline.mistralRAG.mistralIndexerRetriever import MistralIndexerRetriever
-from src.baseline.mistralRAG.mistralInference import MistralInference
+from src.baseline.mistralInference import MistralInference
 from src.classes import Document
 from src.datasets.datasets import load_documents_from_dataset
 

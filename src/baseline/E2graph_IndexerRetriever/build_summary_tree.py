@@ -125,28 +125,11 @@ def build_tree(
 
 
 if __name__ == "__main__":
-    from dotenv import load_dotenv
-    from mistralai import Mistral
+    from llm import llm_mistral_medium
+    from tokenizer import tokenizer_mistral_medium
 
-    load_dotenv()
-    api_key = os.getenv("MISTRAL_API_KEY")
-
-    class MistralPipelineWrapper:
-        def __init__(self, client: Mistral, model: str):
-            self.client = client
-            self.model = model
-
-        def __call__(self, prompt: str):
-            response = self.client.chat.complete(model=self.model, messages=[{"role": "user", "content": prompt}])
-            content = response.choices[0].message.content
-            return [{"generated_text": f"{prompt}{content}"}]
-
-    load_dotenv()
-    api_key = os.getenv("MISTRAL_API_KEY")
-    mistral_model = "mistral-medium"
-    mistral_client = Mistral(api_key=api_key)
-    llm = MistralPipelineWrapper(mistral_client, mistral_model)
-    tokenizer = AutoTokenizer.from_pretrained("mistralai/Mistral-7B-Instruct-v0.2")
+    llm = llm_mistral_medium()
+    tokenizer = tokenizer_mistral_medium()
 
     # sample_text = [
     #     "John Doe, a software engineer at Google, visited New York last week. ",

@@ -1,0 +1,45 @@
+import os
+
+from dotenv import load_dotenv
+from mistralai import Mistral
+
+
+class MistralEmbedder:
+    """Lightweight wrapper around the Mistral embeddings API."""
+
+    def __init__(self, api_key: str | None = None, model: str = "mistral-embed"):
+        load_dotenv()
+        resolved_key = api_key or os.getenv("MISTRAL_API_KEY")
+        if not resolved_key:
+            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
+        self.client = Mistral(api_key=resolved_key)
+        self.model = model
+
+    def embed(self, text: str) -> list[float]:
+        """Embed a single string."""
+        resp = self.client.embeddings.create(model=self.model, inputs=[text])
+        return resp.data[0].embedding
+
+    def encode(self, texts):
+        """SentenceTransformer-compatible encode API.
+
+        Accepts a single string or list of strings and returns embeddings.
+        """
+        if isinstance(texts, str):
+            return self.embed(texts)
+        return self.embed_batch(list(texts))
+
+    def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        """Embed a list of strings in a single request."""
+        if not texts:
+            return []
+        resp = self.client.embeddings.create(model=self.model, inputs=texts)
+        return [item.embedding for item in resp.data]
+
+
+def mistral_embedder() -> MistralEmbedder:
+    """Factory for a Mistral embedder instance."""
+    load_dotenv()
+    api_key = os.getenv("MISTRAL_API_KEY")
+    model = "mistral-embed"
+    return MistralEmbedder(api_key=api_key, model=model)
