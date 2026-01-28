@@ -20,21 +20,26 @@ class MistralEmbedder:
         resp = self.client.embeddings.create(model=self.model, inputs=[text])
         return resp.data[0].embedding
 
-    def encode(self, texts):
+    def encode(self, texts, batch_size: int = 16) -> list[list[float]]:
         """SentenceTransformer-compatible encode API.
 
         Accepts a single string or list of strings and returns embeddings.
         """
         if isinstance(texts, str):
             return self.embed(texts)
-        return self.embed_batch(list(texts))
+        return self.embed_batch(list(texts), batch_size=batch_size)
 
-    def embed_batch(self, texts: list[str]) -> list[list[float]]:
+    def embed_batch(self, texts: list[str], batch_size: int = 16) -> list[list[float]]:
         """Embed a list of strings in a single request."""
         if not texts:
             return []
-        resp = self.client.embeddings.create(model=self.model, inputs=texts)
-        return [item.embedding for item in resp.data]
+
+        all_embeddings: list[list[float]] = []
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+            resp = self.client.embeddings.create(model=self.model, inputs=batch)
+            all_embeddings.extend([item.embedding for item in resp.data])
+        return all_embeddings
 
 
 def mistral_embedder() -> MistralEmbedder:

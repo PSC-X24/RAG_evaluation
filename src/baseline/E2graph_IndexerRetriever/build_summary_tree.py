@@ -2,8 +2,10 @@ import json
 import os
 import time
 
-from prompt_dict import Prompts
 from transformers import AutoTokenizer, pipeline
+
+from src.baseline.E2graph_IndexerRetriever import cache_folder
+from src.baseline.E2graph_IndexerRetriever.prompt_dict import Prompts
 
 
 def sequential_merge(chunks: list[str], tokenizer: AutoTokenizer, overlap: int) -> str:
@@ -30,22 +32,16 @@ def load_cache_summary(cache_path: str) -> list[str]:
         return json.load(f)
 
 
-def summarize_leaf(text: str, llm: pipeline, language: str) -> list[str]:
+def summarize_leaf(text: str, llm: pipeline) -> list[str]:
     """Summarize the text into chunks."""
-    if language == "en":
-        prompt = Prompts["summarize_details"].format(content=text)
-    else:
-        prompt = Prompts["summarize_details_zh"].format(content=text)
+    prompt = Prompts["summarize_details"].format(content=text)
     res = llm(prompt)[0]["generated_text"][len(prompt) :]
     return res
 
 
-def summarize_summary(text: str, llm: pipeline, language: str) -> list[str]:
+def summarize_summary(text: str, llm: pipeline) -> list[str]:
     """Summarize the summary into chunks."""
-    if language == "en":
-        prompt = Prompts["summarize_summary"].format(summary=text)
-    else:
-        prompt = Prompts["summarize_summary_zh"].format(summary=text)
+    prompt = Prompts["summarize_summary"].format(summary=text)
     res = llm(prompt)[0]["generated_text"][len(prompt) :]
     return res
 
@@ -53,16 +49,14 @@ def summarize_summary(text: str, llm: pipeline, language: str) -> list[str]:
 def build_tree(
     text_chunks: list[str],
     llm: pipeline,
-    cache_folder: str,
     tokenizer: AutoTokenizer,
     overlap: int,
     merge_num: int,
-    language: str,
     recycle_cache: bool = False,
 ):
     """Build the tree from the text."""
     build_start_time = time.time()
-    if os.path.exists(os.path.join(cache_folder, "tree.json")) and recycle_cache:
+    if os.path.exists(cache_folder) and recycle_cache:
         return load_cache_summary(os.path.join(cache_folder, "tree.json")), -1
 
     cache = {}
@@ -80,7 +74,7 @@ def build_tree(
     summary_id_count = 0
     for i in range(0, len(text_chunks), merge_num):
         merged_chunks = sequential_merge(text_chunks[i : i + merge_num], tokenizer, overlap)
-        summary = summarize_leaf(merged_chunks, llm, language)
+        summary = summarize_leaf(merged_chunks, llm)
         cache[f"summary_0_{summary_id_count}"] = {
             "text": summary,
             "children": [f"leaf_{j}" for j in range(i, i + merge_num)],
@@ -100,7 +94,7 @@ def build_tree(
             # for summary, there is no overlap.
             merged_chunks = sequential_merge(to_summarize[i : i + merge_num], tokenizer, 0)
             # for summary, using different prompt.
-            summary = summarize_summary(merged_chunks, llm, language)
+            summary = summarize_summary(merged_chunks, llm)
             # key format: summary_{level}_{i}
             cache[f"summary_{level}_{new_summary_id_count}"] = {
                 "text": summary,
@@ -117,6 +111,7 @@ def build_tree(
     # NOTE: Check if we end up having a single root or multiple roots, and maybe do a final summary
 
     # save the cache.
+    os.makedirs(cache_folder, exist_ok=True)
     with open(os.path.join(cache_folder, "tree.json"), "w", encoding="utf-8") as f:
         json.dump(cache, f, ensure_ascii=False, indent=4)
     build_end_time = time.time()
@@ -154,11 +149,9 @@ if __name__ == "__main__":
     tree, exectution_time = build_tree(
         text_chunks=sample_text,
         llm=llm,
-        cache_folder="src//baseline//E2graph_IndexerRetriever//cache",
         tokenizer=tokenizer,
         overlap=10,
         merge_num=3,
-        language="en",
     )
 
     print(f"Tree building took {exectution_time} seconds.")

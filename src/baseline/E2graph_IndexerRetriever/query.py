@@ -3,13 +3,12 @@ from collections import defaultdict
 import faiss
 import networkx as nx
 import numpy as np
-import torch
-from build_summary_tree import sequential_merge
-from src.baseline.embedder import mistral_embedder
-from extract_graph import Extractor
 from transformers import AutoTokenizer
 
 from src.architecture.Chunking import Chunk
+from src.baseline.E2graph_IndexerRetriever.build_summary_tree import sequential_merge
+from src.baseline.E2graph_IndexerRetriever.extract_graph import Extractor
+from src.baseline.embedder import mistral_embedder
 
 
 class Retriever:
@@ -60,7 +59,6 @@ class Retriever:
                 del self.embedder
             if hasattr(self, "faiss_index"):
                 del self.faiss_index
-            torch.cuda.empty_cache()
         except Exception as e:
             print(f"Error during Retriever cleanup: {e}")
 
@@ -136,7 +134,7 @@ class Retriever:
         # only used when the dense retrieval is implemented.
         # return the faiss index.
         docs = self.collapse_tree
-        doc_embeds = self.embedder.encode(docs, batch_size=16, device=self.device)
+        doc_embeds = self.embedder.encode(docs, batch_size=16)
         # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])

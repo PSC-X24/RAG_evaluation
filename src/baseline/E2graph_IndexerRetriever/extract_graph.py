@@ -13,6 +13,8 @@ import spacy
 import torch
 from transformers import AutoTokenizer, pipeline
 
+from src.baseline.E2graph_IndexerRetriever import cache_folder
+
 nltk.download("punkt_tab")
 
 # Get logger for this module
@@ -24,15 +26,6 @@ class EntityExtractionMethod(Enum):
 
     Spacy = "Spacy"
     BERT_NER_POS = "BERT_NER_POS"
-
-
-def load_nlp(language: str = "en", method: EntityExtractionMethod = EntityExtractionMethod.Spacy):
-    """Load the NLP model based on the specified method."""
-    if method == EntityExtractionMethod.Spacy:
-        nlp = SpacyExtractor(language)
-    elif method == EntityExtractionMethod.BERT_NER_POS:
-        nlp = BERTExtractor(language)
-    return nlp
 
 
 class Extractor:
@@ -178,11 +171,13 @@ class BERTExtractor(Extractor):
             logger.warning("The current BERT models are primarily for English. Performance may vary.")
 
         try:
-            device = 0 if torch.cuda.is_available() else -1
-
             # NER pipeline
             ner_pipeline = pipeline(
-                "ner", model=self.ner_model_name, tokenizer=self.ner_model_name, device=device, grouped_entities=True
+                "ner",
+                model=self.ner_model_name,
+                tokenizer=self.ner_model_name,
+                device=0 if torch.cuda.is_available() else -1,
+                grouped_entities=True,
             )
             logger.info(f"BERT NER model '{self.ner_model_name}' loaded successfully.")
 
@@ -191,7 +186,7 @@ class BERTExtractor(Extractor):
                 "token-classification",
                 model=self.pos_model_name,
                 tokenizer=self.pos_model_name,
-                device=device,
+                device=0 if torch.cuda.is_available() else -1,
                 aggregation_strategy="simple",  # Groups sub-tokens (e.g., 'engineer', '##ing')
             )
             logger.info(f"BERT POS model '{self.pos_model_name}' loaded successfully.")
@@ -292,11 +287,11 @@ def build_graph(triplets: list[tuple[str, str, int]]) -> nx.Graph:
     return G
 
 
-def load_cache(cache_path: str, method_name: str):
+def load_cache(method_name: str):
     """Load the cached graph, index, and appearance count from files."""
-    graph_file_path = os.path.join(cache_path, f"graph_{method_name}.json")
-    index_file_path = os.path.join(cache_path, f"index_{method_name}.json")
-    appearance_count_file_path = os.path.join(cache_path, f"appearance_count_{method_name}.json")
+    graph_file_path = os.path.join(cache_folder, f"graph_{method_name}.json")
+    index_file_path = os.path.join(cache_folder, f"index_{method_name}.json")
+    appearance_count_file_path = os.path.join(cache_folder, f"appearance_count_{method_name}.json")
     edges = json.load(open(graph_file_path))
     index = json.load(open(index_file_path))
     appearance_count = json.load(open(appearance_count_file_path))
@@ -306,7 +301,6 @@ def load_cache(cache_path: str, method_name: str):
 
 def save_graph(result, cache_path: str):
     """Save the graph to a cache file."""
-    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     with open(cache_path, "w") as f:
         json.dump(result, f, indent=4)
 
@@ -323,9 +317,8 @@ def save_appearance_count(result, cache_path: str):
         json.dump(result, f, indent=4)
 
 
-def extract_graph(text: list[str], cache_folder: str, nlp: Extractor, use_cache=True):
+def extract_graph(text: list[str], nlp: Extractor, use_cache=True):
     """Extract the entity graph from the text chunks."""
-    cache_folder = os.path.normpath(cache_folder)
     extract_start_time = time.time()
     if (
         use_cache
@@ -335,7 +328,7 @@ def extract_graph(text: list[str], cache_folder: str, nlp: Extractor, use_cache=
     ):
         method_name = nlp.method
         return load_cache(
-            cache_folder, method_name
+            method_name
         ), -1  # en gros si le entity graph existe deja, on le charge et on retourne -1 comme temps d'extraction.
     else:
         graph_file_path = os.path.join(cache_folder, f"graph_{nlp.method}.json")
@@ -392,7 +385,6 @@ if __name__ == "__main__":
 
     (G, index, appearance_count), execution_time = extract_graph(
         text=sample_text,
-        cache_folder="src//baseline//E2graph_IndexerRetriever//cache",
         nlp=bert_extractor,
         use_cache=False,
     )

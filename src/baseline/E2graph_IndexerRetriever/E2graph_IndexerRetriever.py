@@ -5,7 +5,7 @@ from transformers import AutoTokenizer, pipeline
 from src.architecture.Chunking import Chunk
 from src.architecture.index_retrieve import Database, IndexerRetriever
 from src.baseline.E2graph_IndexerRetriever.build_summary_tree import build_tree
-from src.baseline.E2graph_IndexerRetriever.extract_graph import BERTExtractor, SpacyExtractor, extract_graph
+from src.baseline.E2graph_IndexerRetriever.extract_graph import SpacyExtractor, extract_graph
 from src.baseline.E2graph_IndexerRetriever.query import Retriever
 from src.baseline.llm import llm_mistral_medium
 from src.baseline.tokenizer import tokenizer_mistral_7B
@@ -22,7 +22,7 @@ class Summary_tree(Database):
         self, text_chunks: list[str], llm: pipeline, tokenizer: AutoTokenizer, length: int, overlap: int, merge_num: int
     ):
         """Build the summary tree from the text chunks."""
-        self.tree, execution_time = build_tree(text_chunks, llm, "./cache", tokenizer, length, overlap, merge_num, "en")
+        self.tree, execution_time = build_tree(text_chunks, llm, tokenizer, length, overlap, merge_num)
 
     def serialize(self) -> bytes:
         """Serialize the database to a savable binary format."""
@@ -34,9 +34,7 @@ class Summary_tree(Database):
 
 
 class Entity_graph(Database):
-    """Graph with undirected weighted edge between any two entities that co-occur within the
-    same sentence, where the edge weight reflects their sentence-level co-occurrence frequency.
-    """
+    """Graph with undirected weighted edge between any two entities that co-occur within the same sentence, where the edge weight reflects their sentence-level co-occurrence frequency."""
 
     graph: dict = None  # The entity graph structure.
     index: dict = None  # Mapping from entity to node index in the graph.
@@ -47,13 +45,10 @@ class Entity_graph(Database):
     def build_graph(
         self,
         text_chunks: list[str],
-        cache_folder="src//baseline//E2graph_IndexerRetriever//cache",
-        nlp=BERTExtractor(),
+        nlp=SpacyExtractor(),
         use_cache: bool = False,
     ):
-        (G, index, appearance_count), execution_time = extract_graph(
-            text=text_chunks, cache_folder="src//baseline//E2graph_IndexerRetriever//cache", nlp=nlp, use_cache=False
-        )
+        (G, index, appearance_count), execution_time = extract_graph(text=text_chunks, nlp=nlp, use_cache=False)
         self.graph = G
         self.index = index
         self.appearance_count = appearance_count
@@ -77,20 +72,6 @@ class E2Graph_database(Database):
         self.leaf_to_entity = {}
         self.nlp = nlp
 
-    def __init__(
-        self,
-        summary_tree: Summary_tree,
-        entity_graph: Entity_graph,
-        entity_to_leaf: dict,
-        leaf_to_entity: dict,
-        nlp=SpacyExtractor(),
-    ):
-        self.summary_tree = summary_tree
-        self.entity_graph = entity_graph
-        self.entity_to_leaf = entity_to_leaf
-        self.leaf_to_entity = leaf_to_entity
-        self.nlp = nlp
-
     def build_database(
         self,
         text_chunks: list[str],
@@ -99,16 +80,15 @@ class E2Graph_database(Database):
         length: int,
         overlap: int,
         merge_num: int,
-        cache_folder="src//baseline//E2graph_IndexerRetriever//cache",
         use_cache=False,
     ):
         self.summary_tree.build_tree(text_chunks, llm, tokenizer, length, overlap, merge_num)
-        self.entity_graph.build_graph(text_chunks, cache_folder=cache_folder, nlp=self.nlp, use_cache=use_cache)
+        self.entity_graph.build_graph(text_chunks, nlp=self.nlp, use_cache=use_cache)
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
 
     def serialize(self) -> bytes:
-        """Serializes the database to a savable binary format."""
+        """Serialize the database to a savable binary format."""
         pass
 
     def deserialize(self, data: bytes):
@@ -120,14 +100,20 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
     """Abstract base class for indexing and retrieving data."""
 
     def __init__(self, database: E2Graph_database = E2Graph_database()):
+        self.llm = llm_mistral_medium()
+        self.tokenizer = tokenizer_mistral_7B()
         self.database: E2Graph_database = database
+        self.retriever = None
+
+    def initialize_retriever(self):
+        """Initialize the retriever with the current database."""
         self.retriever: Retriever = Retriever(
             cache_tree=self.database.summary_tree.tree,
             G=self.database.entity_graph.graph,
             index=self.database.entity_graph.index,
             appearance_count=self.database.entity_graph.appearance_count,
             nlp=self.database.nlp,
-            tokenizer=self.database.summary_tree.tokenizer,
+            tokenizer=self.tokenizer,
         )
 
     def index(self, chunks: list[Chunk]):
@@ -139,17 +125,16 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         """
         text_chunks = [chunk.content for chunk in chunks]
 
-        llm = llm_mistral_medium()
-        tokenizer = tokenizer_mistral_7B()
-
         self.database.build_database(
             text_chunks,
-            llm=llm,
-            tokenizer=tokenizer,
-            length=0,
-            overlap=0,
-            merge_num=0,
+            llm=self.llm,
+            tokenizer=self.tokenizer,
+            length=512,
+            overlap=32,
+            merge_num=3,
         )
+
+        self.initialize_retriever()
 
     def load_database(self, data: bytes):
         """Load the database from serialized data.
@@ -168,6 +153,9 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
             query: The query to retrieve data.
 
         """
+        if self.retriever is None:
+            raise ValueError("Retriever not initialized. index() first.")
+
         result = self.retriever.query(
             query,
             shortest_path_k=4,
