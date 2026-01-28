@@ -49,11 +49,18 @@ def summarize_summary(text: str, llm: pipeline, language: str) -> list[str]:
     res = llm(prompt)[0]["generated_text"][len(prompt) :]
     return res
 
-def build_tree(text_chunks:List[str], llm:pipeline, cache_folder:str,
-               tokenizer:AutoTokenizer, overlap:int, merge_num:int, language:str, recycle_cache:bool=False):
-    '''
-    Build the tree from the text.
-    '''
+
+def build_tree(
+    text_chunks: list[str],
+    llm: pipeline,
+    cache_folder: str,
+    tokenizer: AutoTokenizer,
+    overlap: int,
+    merge_num: int,
+    language: str,
+    recycle_cache: bool = False,
+):
+    """Build the tree from the text."""
     build_start_time = time.time()
     if os.path.exists(os.path.join(cache_folder, "tree.json")) and recycle_cache:
         return load_cache_summary(os.path.join(cache_folder, "tree.json")), -1
@@ -120,10 +127,9 @@ def build_tree(text_chunks:List[str], llm:pipeline, cache_folder:str,
 if __name__ == "__main__":
     from dotenv import load_dotenv
     from mistralai import Mistral
+
     load_dotenv()
     api_key = os.getenv("MISTRAL_API_KEY")
-
-
 
     class MistralPipelineWrapper:
         def __init__(self, client: Mistral, model: str):
@@ -131,10 +137,7 @@ if __name__ == "__main__":
             self.model = model
 
         def __call__(self, prompt: str):
-            response = self.client.chat.complete(
-                model=self.model,
-                messages=[{"role":"user", "content":prompt}]
-            )
+            response = self.client.chat.complete(model=self.model, messages=[{"role": "user", "content": prompt}])
             content = response.choices[0].message.content
             return [{"generated_text": f"{prompt}{content}"}]
 
@@ -144,8 +147,7 @@ if __name__ == "__main__":
     mistral_client = Mistral(api_key=api_key)
     llm = MistralPipelineWrapper(mistral_client, mistral_model)
     tokenizer = AutoTokenizer.from_pretrained("mistralai/Mistral-7B-Instruct-v0.2")
- 
-    
+
     # sample_text = [
     #     "John Doe, a software engineer at Google, visited New York last week. ",
     #     "He met with Jane Smith from Microsoft to discuss a potential partnership. ",
@@ -159,16 +161,22 @@ if __name__ == "__main__":
 
     nb_of_lines = 20
 
-    
-    with open("src//baseline//E2graph_IndexerRetriever//test_chunks//bible_extract.txt", "r", encoding="utf-8") as f:
+    with open("src//baseline//E2graph_IndexerRetriever//test_chunks//bible_extract.txt", encoding="utf-8") as f:
         lines = f.readlines()
 
     sample_text = []
     for i in range(0, len(lines), nb_of_lines):
-        sample_text.append("".join(lines[i:i+nb_of_lines]))
+        sample_text.append("".join(lines[i : i + nb_of_lines]))
 
-    tree, exectution_time = build_tree(text_chunks = sample_text, llm = llm, cache_folder = "src//baseline//E2graph_IndexerRetriever//cache",
-               tokenizer = tokenizer, overlap = 10, merge_num = 3, language = 'en')
+    tree, exectution_time = build_tree(
+        text_chunks=sample_text,
+        llm=llm,
+        cache_folder="src//baseline//E2graph_IndexerRetriever//cache",
+        tokenizer=tokenizer,
+        overlap=10,
+        merge_num=3,
+        language="en",
+    )
 
     print(f"Tree building took {exectution_time} seconds.")
     print(tree)
