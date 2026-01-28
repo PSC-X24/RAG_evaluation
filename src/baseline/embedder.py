@@ -1,5 +1,6 @@
 import os
 
+import numpy as np
 from dotenv import load_dotenv
 from mistralai import Mistral
 
@@ -20,14 +21,14 @@ class MistralEmbedder:
         resp = self.client.embeddings.create(model=self.model, inputs=[text])
         return resp.data[0].embedding
 
-    def encode(self, texts, batch_size: int = 16) -> list[list[float]]:
+    def encode(self, texts, batch_size: int = 16) -> np.ndarray:
         """SentenceTransformer-compatible encode API.
 
         Accepts a single string or list of strings and returns embeddings.
         """
         if isinstance(texts, str):
-            return self.embed(texts)
-        return self.embed_batch(list(texts), batch_size=batch_size)
+            return np.array(self.embed(texts), dtype=np.float32)
+        return np.array(self.embed_batch(list(texts), batch_size=batch_size), dtype=np.float32)
 
     def embed_batch(self, texts: list[str], batch_size: int = 16) -> list[list[float]]:
         """Embed a list of strings in a single request."""

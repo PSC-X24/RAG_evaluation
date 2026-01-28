@@ -3,7 +3,7 @@ from datetime import datetime
 from src.models import RagDataset, RagDatasetAnswer, RagDatasetAnswers
 from src.models.document import SourceDocument
 
-from .Chunking import Chunker
+from .Chunking import Chunk, Chunker
 from .index_retrieve import IndexerRetriever
 from .Inference import Inference
 
@@ -50,7 +50,17 @@ class RAG:
         """
         self.indexer_retriever.load_database(data)
 
-    def answer_question(self, input_question: str) -> str:
+    def retrieved_chunks_for_prompt(self, prompt: str, top_k: int = 5) -> list[Chunk]:
+        """Retrieve chunks for a given prompt.
+
+        Args:
+            prompt: The input prompt.
+            top_k: The number of top relevant chunks to retrieve.
+
+        """
+        return self.indexer_retriever.retrieve(prompt, top_k=top_k)
+
+    def answer_question(self, input_question: str, top_k: int = 5) -> str:
         """Answer a question using the RAG system.
 
         Args:
@@ -60,7 +70,7 @@ class RAG:
             The answer to the question.
 
         """
-        retrieved_chunks = self.indexer_retriever.retrieve(input_question)
+        retrieved_chunks = self.indexer_retriever.retrieve(input_question, top_k=top_k)
         answer = self.inference.infer_from_chunks(input_question, retrieved_chunks)
         return answer
 

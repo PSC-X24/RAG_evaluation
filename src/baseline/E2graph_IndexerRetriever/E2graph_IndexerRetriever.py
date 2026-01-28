@@ -18,7 +18,7 @@ class Summary_tree(Database):
     # leaf key in the format of "leaf_{i}"
     # key format for summaries: summary_{level}_{i}
 
-    def build_tree(
+    def build_summary_tree(
         self, text_chunks: list[str], llm: pipeline, tokenizer: AutoTokenizer, length: int, overlap: int, merge_num: int
     ):
         """Build the summary tree from the text chunks."""
@@ -82,7 +82,7 @@ class E2Graph_database(Database):
         merge_num: int,
         use_cache=False,
     ):
-        self.summary_tree.build_tree(text_chunks, llm, tokenizer, length, overlap, merge_num)
+        self.summary_tree.build_summary_tree(text_chunks, llm, tokenizer, length, overlap, merge_num)
         self.entity_graph.build_graph(text_chunks, nlp=self.nlp, use_cache=use_cache)
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
@@ -130,7 +130,7 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
             llm=self.llm,
             tokenizer=self.tokenizer,
             length=512,
-            overlap=32,
+            overlap=64,
             merge_num=3,
         )
 
@@ -146,7 +146,7 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         raise NotImplementedError
         # self.database.deserialize(data)
 
-    def retrieve(self, query: str) -> list[Chunk]:
+    def retrieve(self, query: str, top_k: int = 25) -> list[Chunk]:
         """Retrieve in its database according to user query.
 
         Args:
@@ -159,7 +159,7 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         result = self.retriever.query(
             query,
             shortest_path_k=4,
-            max_chunk_setting=25,
+            max_chunk_setting=top_k,
             debug=True,
         )
 

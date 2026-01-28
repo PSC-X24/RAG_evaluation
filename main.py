@@ -10,7 +10,14 @@ if __name__ == "__main__":
 
     documents = load_documents_from_dataset("paulgrahamQA")
     rag.initialize_from_documents(documents)
-    dataset = load_dataset("paulgrahamQA")
-    answers = rag.retrieve_dataset(dataset)
+    # Fake test of the RAG on a custom prompt:
+    question = "What is the main idea of the essay 'Hackers and Painters' by Paul Graham?"
+    chunks = rag.retrieved_chunks_for_prompt(question, top_k=3)
+    for i, chunk in enumerate(chunks):
+        print(f"--- Retrieved Chunk {i + 1} ---")
+        print(chunk.content)
+        print()
+    # dataset = load_dataset("paulgrahamQA")
+    # answers = rag.retrieve_dataset(dataset)
 
-    evaluate_metrics_for_dataset(answers)
+    # evaluate_metrics_for_dataset(answers)
