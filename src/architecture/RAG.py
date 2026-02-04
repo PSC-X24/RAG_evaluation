@@ -3,9 +3,10 @@ from datetime import datetime
 from src.models import RagDataset, RagDatasetAnswer, RagDatasetAnswers
 from src.models.document import SourceDocument
 
-from .Chunking import Chunker
+from .Chunking import Chunk, Chunker
 from .index_retrieve import IndexerRetriever
 from .Inference import Inference
+from .QueryAugmenter import QueryAugmenter
 
 # TODO : add function to save database
 
@@ -17,16 +18,108 @@ class RAG:
     chunker: Chunker
     indexer_retriever: IndexerRetriever
     inference: Inference
+    query_augmenter: QueryAugmenter | None
 
     def __init__(
         self,
         chunker: Chunker,
         indexer_retriever: IndexerRetriever,
         inference: Inference,
+        query_augmenter: QueryAugmenter | None = None,
     ):
         self.chunker = chunker
         self.indexer_retriever = indexer_retriever
         self.inference = inference
+        self.query_augmenter = query_augmenter
+
+    def augment_queries(self, query: str) -> list[str]:
+        """
+        Augment the input query by generating variations if a query augmenter is available.
+
+        This method takes a single query and optionally generates alternative query formulations
+        using the configured query augmenter. It ensures the original query is always included
+        and eliminates duplicates while preserving order.
+
+        Args:
+            query (str): The input query to augment.
+
+        Returns:
+            list[str]: A list of queries containing the original query and any augmented variants.
+                      - If no query_augmenter is configured, returns the original query in a list.
+                      - If augmentation fails or produces no results, returns the original query.
+                      - Filters out empty or whitespace-only queries.
+                      - Removes duplicate queries while preserving insertion order.
+                      - Always includes the original query as the first element.
+
+        Example:
+            >>> rag.augment_queries("What is RAG?")
+            ["What is RAG?", "Explain RAG", "What does RAG mean?"]
+        """
+        if self.query_augmenter is None:
+            return [query]
+        augmented = self.query_augmenter.augment(query)
+        if not augmented:
+            return [query]
+        # Ensure original query is included and order-preserving
+        seen = set()
+        ordered: list[str] = []
+        for q in [query, *augmented]:
+            if not q or not q.strip():
+                continue
+            if q not in seen:
+                seen.add(q)
+                ordered.append(q)
+        return ordered or [query]
+
+    def retrieve_query(self, query: str, top_k: int = 5) -> list[Chunk]:
+        """Retrieve chunks for a single query.
+
+        Args:
+            query (str): The input query to retrieve chunks for.
+            top_k (int, optional): The number of top chunks to retrieve. Defaults to 5.
+        Returns:
+            list[Chunk]: A list of retrieved chunks for the given query.
+        """
+        try:
+            return self.indexer_retriever.retrieve(query, top_k=top_k)
+        except TypeError:
+            return self.indexer_retriever.retrieve(query)
+
+    @staticmethod
+    def chunk_key(chunk: Chunk) -> tuple:
+        """Generate a unique key for a chunk based on its content and metadata.
+
+        Args:
+            chunk (Chunk): The chunk for which to generate the key.
+
+        Returns:
+            tuple: A unique key representing the chunk based on its content and metadata.
+        """
+        return (
+            chunk.get_content(),
+            getattr(chunk, "document_id", None),
+            tuple(getattr(chunk, "page_span", []) or []),
+        )
+
+    def retrieve_with_queries(self, queries: list[str], top_k: int = 5) -> list[Chunk]:
+        """Retrieve chunks for multiple queries.
+
+        Args:
+            queries (list[str]): The list of queries to retrieve chunks for.
+            top_k (int, optional): The number of top chunks to retrieve for each query. Defaults to 5.
+        Returns:
+            list[Chunk]: A merged list of retrieved chunks for all queries, with duplicates removed.
+        """
+        merged: list[Chunk] = []
+        seen = set()
+        for q in queries:
+            for chunk in self.retrieve_query(q, top_k=top_k):
+                key = self.chunk_key(chunk)
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.append(chunk)
+        return merged
 
     def initialize_from_documents(self, documents: list[SourceDocument]):
         """Initialize the RAG system from a list of documents.
@@ -50,7 +143,18 @@ class RAG:
         """
         self.indexer_retriever.load_database(data)
 
-    def answer_question(self, input_question: str) -> str:
+    def retrieved_chunks_for_prompt(self, prompt: str, top_k: int = 5) -> list[Chunk]:
+        """Retrieve chunks for a given prompt.
+
+        Args:
+            prompt: The input prompt.
+            top_k: The number of top relevant chunks to retrieve.
+
+        """
+        queries = self.augment_queries(prompt)
+        return self.retrieve_with_queries(queries, top_k=top_k)
+
+    def answer_question(self, input_question: str, top_k: int = 5) -> str:
         """Answer a question using the RAG system.
 
         Args:
@@ -60,7 +164,8 @@ class RAG:
             The answer to the question.
 
         """
-        retrieved_chunks = self.indexer_retriever.retrieve(input_question)
+        queries = self.augment_queries(input_question)
+        retrieved_chunks = self.retrieve_with_queries(queries, top_k=top_k)
         answer = self.inference.infer_from_chunks(input_question, retrieved_chunks)
         return answer
 
@@ -78,7 +183,8 @@ class RAG:
 
         for question_id, question in dataset.questions.items():
             # Retrieve chunks for this question
-            retrieved_chunks = self.indexer_retriever.retrieve(question.question)
+            queries = self.augment_queries(question.question)
+            retrieved_chunks = self.retrieve_with_queries(queries, top_k=self.indexer_retriever.top_k)
 
             # Get answer text
             answer_text = self.inference.infer_from_chunks(question.question, retrieved_chunks)

@@ -1,15 +1,23 @@
 #!/usr/bin/python3
 
+from src.baseline.E2graph_IndexerRetriever.E2graphRAG import E2GraphRAG
 from src.baseline.mistralRAG import MistralRAG
-from src.datasets.datasets import load_dataset
+from src.datasets.datasets import load_dataset, load_documents_from_dataset
 from src.evaluation.evaluator import evaluate_metrics_for_dataset
 
 if __name__ == "__main__":
-    rag = MistralRAG(top_k=3)
+    rag = E2GraphRAG()
 
-    rag.create_index_from_dataset("paulgrahamQA")
+    documents = load_documents_from_dataset("paulgrahamQA")
+    rag.initialize_from_documents(documents)
+    # Fake test of the RAG on a custom prompt:
+    question = "What is the main idea of the essay 'Hackers and Painters' by Paul Graham?"
+    chunks = rag.retrieved_chunks_for_prompt(question, top_k=3)
+    for i, chunk in enumerate(chunks):
+        print(f"--- Retrieved Chunk {i + 1} ---")
+        print(chunk.content)
+        print()
+    # dataset = load_dataset("paulgrahamQA")
+    # answers = rag.retrieve_dataset(dataset)
 
-    dataset = load_dataset("paulgrahamQA")
-    answers = rag.retrieve_dataset(dataset)
-
-    evaluate_metrics_for_dataset(answers)
+    # evaluate_metrics_for_dataset(answers)

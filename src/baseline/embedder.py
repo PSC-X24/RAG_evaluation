@@ -1,0 +1,51 @@
+import os
+
+import numpy as np
+from dotenv import load_dotenv
+from mistralai import Mistral
+
+
+class MistralEmbedder:
+    """Lightweight wrapper around the Mistral embeddings API."""
+
+    def __init__(self, api_key: str | None = None, model: str = "mistral-embed"):
+        load_dotenv()
+        resolved_key = api_key or os.getenv("MISTRAL_API_KEY")
+        if not resolved_key:
+            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
+        self.client = Mistral(api_key=resolved_key)
+        self.model = model
+
+    def embed(self, text: str) -> list[float]:
+        """Embed a single string."""
+        resp = self.client.embeddings.create(model=self.model, inputs=[text])
+        return resp.data[0].embedding
+
+    def encode(self, texts, batch_size: int = 16) -> np.ndarray:
+        """SentenceTransformer-compatible encode API.
+
+        Accepts a single string or list of strings and returns embeddings.
+        """
+        if isinstance(texts, str):
+            return np.array(self.embed(texts), dtype=np.float32)
+        return np.array(self.embed_batch(list(texts), batch_size=batch_size), dtype=np.float32)
+
+    def embed_batch(self, texts: list[str], batch_size: int = 16) -> list[list[float]]:
+        """Embed a list of strings in a single request."""
+        if not texts:
+            return []
+
+        all_embeddings: list[list[float]] = []
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+            resp = self.client.embeddings.create(model=self.model, inputs=batch)
+            all_embeddings.extend([item.embedding for item in resp.data])
+        return all_embeddings
+
+
+def mistral_embedder() -> MistralEmbedder:
+    """Factory for a Mistral embedder instance."""
+    load_dotenv()
+    api_key = os.getenv("MISTRAL_API_KEY")
+    model = "mistral-embed"
+    return MistralEmbedder(api_key=api_key, model=model)

@@ -20,14 +20,16 @@ class BaselineChunker(Chunker):
     - Returns a list of ChunkedDocument objects, each containing TextChunk objects.
     """
 
-    def __init__(self, chunk_size: int = 256):
+    def __init__(self, chunk_size: int = 1024, use_page_breaks: bool = False):
         """Initialize the baseline chunker.
 
         Args:
                 chunk_size: Size of each chunk in characters.
+                use_page_breaks: Whether to chunk per page when pages_content is available. Average good value is 128-512 token so around 4x that in characters: 512-2048.
 
         """
         self.chunk_size = chunk_size
+        self.use_page_breaks = use_page_breaks
 
     def _chunk_text(
         self,
@@ -84,7 +86,7 @@ class BaselineChunker(Chunker):
             base_meta = {"title": data_file.title}
             base_meta.update(data_file.metadata)
 
-            if data_file.pages_content:
+            if data_file.pages_content and self.use_page_breaks:
                 # Chunk each page separately
                 for page_idx, page_text in enumerate(data_file.pages_content):
                     page_meta = dict(base_meta)
@@ -98,9 +100,12 @@ class BaselineChunker(Chunker):
                     )
                     chunks.extend(page_chunks)
             else:
-                # Chunk full content
+                # Chunk full content (optionally concatenating pages if page breaks are disabled)
+                content = data_file.complete_content
+                if not content and data_file.pages_content:
+                    content = "\n\n".join(data_file.pages_content)
                 content_chunks = self._chunk_text(
-                    data_file.complete_content,
+                    content,
                     base_meta,
                     document_id=data_file.id,
                     document_title=data_file.title,

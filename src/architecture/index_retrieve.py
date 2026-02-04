@@ -47,11 +47,12 @@ class IndexerRetriever(ABC):
         self.database.deserialize(data)
 
     @abstractmethod
-    def retrieve(self, query: str) -> list[Chunk]:
+    def retrieve(self, query: str, top_k: int = 5) -> list[Chunk]:
         """Retrieve in its database according to user query.
 
         Args:
             query: The query to retrieve data.
+            top_k: The number of top relevant chunks to retrieve.
 
         """
         pass

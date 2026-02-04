@@ -3,11 +3,12 @@ from collections import defaultdict
 import faiss
 import networkx as nx
 import numpy as np
-import torch
-from build_summary_tree import sequential_merge
-from extract_graph import Extractor
-from sentence_transformers import SentenceTransformer
 from transformers import AutoTokenizer
+
+from src.architecture.Chunking import Chunk
+from src.baseline.E2graph_IndexerRetriever.build_summary_tree import sequential_merge
+from src.baseline.E2graph_IndexerRetriever.extract_graph import Extractor
+from src.baseline.embedder import mistral_embedder
 
 
 class Retriever:
@@ -20,6 +21,7 @@ class Retriever:
         index,
         appearance_count: dict[str, int],
         nlp: Extractor,
+        tokenizer: AutoTokenizer,
         **kwargs,
     ) -> None:
         """Initialize the Retriever with the given parameters.
@@ -46,15 +48,9 @@ class Retriever:
         self.merge_num = kwargs.get("merge_num", 5)
         self.min_count = kwargs.get("min_count", 2)
         self.overlap = kwargs.get("overlap", 100)
-        self.tokenizer = kwargs.get("tokenizer", "/path/to/your/model")  # TODO link to tokenizer
-        self.tokenizer = AutoTokenizer.from_pretrained(self.tokenizer)
-        if kwargs.get("embedder", "BAAI/bge-m3") is not None:  # TODO: link to embedder
-            self.embedder = SentenceTransformer(kwargs.get("embedder", "BAAI/bge-m3"), device=self.device)
-            self.faiss_index = self._build_faiss_index()
-        else:
-            print("Warning: the embedder is set to None, dense retrieval is not implemented.")
-            self.embedder = None
-            self.faiss_index = None
+        self.tokenizer = tokenizer
+        self.embedder = mistral_embedder()
+        self.faiss_index = self._build_faiss_index()
 
     def __del__(self):
         """Ensure proper cleanup of resources avoid the memory leak."""
@@ -63,7 +59,6 @@ class Retriever:
                 del self.embedder
             if hasattr(self, "faiss_index"):
                 del self.faiss_index
-            torch.cuda.empty_cache()
         except Exception as e:
             print(f"Error during Retriever cleanup: {e}")
 
@@ -76,8 +71,7 @@ class Retriever:
         self.appearance_count = appearance_count
         self.inverse_index = self.get_inverse_index()
         self.docs = self.collapse_tree
-        if self.embedder is not None:
-            self.faiss_index = self._build_faiss_index()
+        self.faiss_index = self._build_faiss_index()
 
     def get_inverse_index(self):
         # get the inverse index, i.e., chunk_id to noun index.
@@ -140,13 +134,8 @@ class Retriever:
         # only used when the dense retrieval is implemented.
         # return the faiss index.
         docs = self.collapse_tree
-        if self.embedder is None:
-            self.embedder = SentenceTransformer("BAAI/bge-m3", device=self.device)
-            # TODO changer l'embedder ici aussi
-            self.embedder.eval()
-            print("the embedder is not set, using the default embedder BAAI/bge-m3.")
-        doc_embeds = self.embedder.encode(docs, batch_size=16, device=self.device)
-        # print("doc_embeds examples", doc_embeds[0:5][0:5]) TODO check ce debug
+        doc_embeds = self.embedder.encode(docs, batch_size=16)
+        # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
         vector_database.add(doc_embeds)
@@ -189,57 +178,7 @@ class Retriever:
                     if len(shortest_path) <= k:
                         shortest_path_pairs.append((head, tail))
 
-        # shortest_path_pairs = self.merge_tuples(shortest_path_pairs)
-        # TODO comprendre pourquoi c'est commenté alors que c'est la seule utilisation de merge_tuples
         return shortest_path_pairs
-
-    def merge_tuples(self, lst):
-        graph = defaultdict(set)
-
-        for a, b in lst:
-            graph[a].add(b)
-            graph[b].add(a)
-
-        visited = set()
-        result = []
-
-        def dfs(entity, cluster):
-            if entity in visited:
-                return
-            visited.add(entity)
-            cluster.add(entity)
-            for neighbor in graph[entity]:
-                dfs(neighbor, cluster)
-
-        for a, b in lst:
-            if a not in visited:
-                cluster = set()
-                dfs(a, cluster)
-                result.append(tuple(sorted(cluster)))
-
-        return result
-
-    def validate_by_checking_father_chunks(
-        self, init_chunk_ids: dict[str, list[str]], min_count: int = 2
-    ) -> dict[str, list[str]]:
-        # TODO comprendre pourquoi cette fonction est définie mais jamais utilisée
-        # w, by input the shortest path pairs, get the father nodes.
-        valid_child_ids = {}
-        for key, chunk_ids in init_chunk_ids.items():
-            father_nodes = {}
-            for chunk_id in chunk_ids:
-                father_chunk_id = self.cache_tree[chunk_id]["parent"]
-                father_nodes.setdefault(father_chunk_id, []).append(chunk_id)
-            valid_leaf_nodes = [
-                child_id_list for _, child_id_list in father_nodes.items() if len(child_id_list) >= min_count
-            ]
-
-            valid_child_ids[key] = []
-            if len(valid_leaf_nodes) > 0:
-                for leaf_node in valid_leaf_nodes:
-                    valid_child_ids[key].extend(leaf_node)
-
-        return valid_child_ids
 
     def merge_keys(self, neighbor_nodes: dict[str, list[str]]) -> dict[str, list[str]]:
         # merge the nodes with different keys.
@@ -299,18 +238,14 @@ class Retriever:
 
         return res
 
-    def format_res(self, res: dict[str, list[str]]) -> str:
-        res_str = ""
+    def format_res(self, res: dict[str, list[str]]) -> list[Chunk]:
+        res_str = []
         for key, chunks in res.items():
             chunks = self.detect_contiguous_chunks(chunks)
             for chunk_list in chunks:
                 str_of_list = self.get_contiguous_chunks(chunk_list)
-                res_str += f"{key}: {str_of_list}\n"
+                res_str.append(Chunk(content=str_of_list, metadata={"entity_key": key}))
         return res_str
-
-    def str_chunkid_2_int_chunkid(self, str_chunk: str) -> int:
-        # TODO comprendre pourquoi cette fonction est définie mais jamais utilisée
-        return int(str_chunk.split("_")[-1])
 
     def local_retrieval(self, entities: list[str], shortest_path_k: int = 4) -> dict[str, list[str]]:
         # initialize by shortest path
@@ -488,7 +423,7 @@ class Retriever:
                 condidate_chunk_ids, entities, kwargs.get("max_chunk_setting", 25)
             )
             # return the entity_entityB: [chunk_id1, chunk_id2, ...]
-            res_str = self.format_res(filtered_chunk_ids)
+            res_str: list[Chunk] = self.format_res(filtered_chunk_ids)
 
             result = {"chunks": res_str}
             if kwargs.get("debug", True):
@@ -521,7 +456,7 @@ class Retriever:
         if chunk_count != 0:
             # format the result.
             print(f"BOTTOM2TOP: final chunk_count {chunk_count}")
-            res_str = self.format_res(local_res)
+            res_str: list[Chunk] = self.format_res(local_res)
 
             result = {"chunks": res_str}
             if kwargs.get("debug", True):
@@ -535,7 +470,7 @@ class Retriever:
         candidate_chunks = prev_local_res
         res_ids = self.entityaware_filter(candidate_chunks, entities, kwargs.get("max_chunk_setting", 25))
         chunk_count = self._count_chunks(res_ids)
-        res_str = self.format_res(res_ids)
+        res_str: list[Chunk] = self.format_res(res_ids)
         result = {"chunks": res_str}
         result["chunk_counts_history"] = chunk_counts_history
         if kwargs.get("debug", True):
