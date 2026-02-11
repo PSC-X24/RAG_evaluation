@@ -29,7 +29,12 @@ class BaselineChunker(Chunker):
 
         """
         self.chunk_size = chunk_size
+        self.overlap_size = chunk_size // 10  # 10% overlap to preserve context across chunk boundaries
         self.use_page_breaks = use_page_breaks
+        
+    def overlap(self) -> int:
+        """Return the overlap size in characters."""
+        return self.overlap_size
 
     def _chunk_text(
         self,
@@ -52,13 +57,15 @@ class BaselineChunker(Chunker):
                 List of TextChunk objects.
 
         """
+        
         chunks: list[TextChunk] = []
         for i in range(0, len(text), self.chunk_size):
-            part = text[i : i + self.chunk_size]
+            part = text[i : i + self.chunk_size + self.overlap_size] # overlap with next chunk to preserve context across boundaries
             if part.strip():
                 chunk_meta = dict(base_meta)
                 chunk_meta["offset_start"] = i
                 chunk_meta["offset_end"] = i + len(part)
+                chunk_meta['overlap'] = self.overlap_size  # for evaluation purposes
                 chunks.append(
                     TextChunk(
                         content=part,
