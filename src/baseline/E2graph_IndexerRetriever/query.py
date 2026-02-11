@@ -390,6 +390,8 @@ class Retriever:
 
         # step 2.1: short circuit, if there is no entity, then return the naive dense retrieval.
         if len(entities) == 0:
+            if kwargs.get("debug", True):
+                print("No entities detected, using dense retrieval.")
             chunk_ids = self.dense_retrieval(query, kwargs.get("max_chunk_setting", 25))
             result = {"chunks": self.format_res(chunk_ids)}
             if kwargs.get("debug", True):
@@ -414,6 +416,8 @@ class Retriever:
 
         # if the chunk count is 0, occurrence ranking.
         if chunk_count == 0:
+            if kwargs.get("debug", True):
+                print("No chunks retrieved from local retrieval, using occurrence ranking.")
             query_embed = self.embedder.encode(query).reshape(1, -1)
             # retrieve the top 2 k chunks.
             _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=kwargs.get("max_chunk_setting", 25) * 2)
@@ -438,6 +442,9 @@ class Retriever:
                 result.update(supplement_info)
                 result["retrieval_type"] = "Occurrence Rerank"
             return result
+
+        if kwargs.get("debug", True):
+            print(f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}")
 
         while chunk_count > kwargs.get("max_chunk_setting", 25):
             prev_local_res = {

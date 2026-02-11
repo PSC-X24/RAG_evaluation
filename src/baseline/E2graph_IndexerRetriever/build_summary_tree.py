@@ -28,7 +28,8 @@ def load_cache_summary(cache_path: str) -> list[str]:
         "parent": str,
     }
     """
-    with open(cache_path) as f:
+    with open(cache_path, encoding="utf-8") as f:
+        print(f"Loading summary tree from cache: {cache_path}")
         return json.load(f)
 
 

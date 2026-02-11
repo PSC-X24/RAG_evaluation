@@ -165,12 +165,7 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         if self.retriever is None:
             raise ValueError("Retriever not initialized. index() first.")
 
-        result = self.retriever.query(
-            query,
-            shortest_path_k=4,
-            max_chunk_setting=top_k,
-            debug=True,
-        )
+        result = self.retriever.query(query, debug=True, shortest_path_k=4, max_chunk_setting=top_k)
 
         if not isinstance(result, dict):
             raise ValueError("Retriever returned invalid result format.")
