@@ -19,11 +19,19 @@ class Summary_tree(Database):
     # key format for summaries: summary_{level}_{i}
 
     def build_summary_tree(
-        self, text_chunks: list[str], llm: pipeline, tokenizer: AutoTokenizer, overlap: int, merge_num: int
+        self,
+        text_chunks: list[str],
+        llm: pipeline,
+        tokenizer: AutoTokenizer,
+        overlap: int,
+        merge_num: int,
+        recycle_cache=False,
     ):
         """Build the summary tree from the text chunks."""
         print("Building summary tree...")
-        self.tree, execution_time = build_tree(text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=False)
+        self.tree, execution_time = build_tree(
+            text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=recycle_cache
+        )
 
     def serialize(self) -> bytes:
         """Serialize the database to a savable binary format."""
@@ -49,7 +57,7 @@ class Entity_graph(Database):
         nlp=SpacyExtractor(),
         use_cache: bool = False,
     ):
-        (G, index, appearance_count), execution_time = extract_graph(text=text_chunks, nlp=nlp, use_cache=False)
+        (G, index, appearance_count), execution_time = extract_graph(text=text_chunks, nlp=nlp, use_cache=use_cache)
         self.graph = G
         self.index = index
         self.appearance_count = appearance_count
@@ -82,7 +90,7 @@ class E2Graph_database(Database):
         merge_num: int,
         use_cache=False,
     ):
-        self.summary_tree.build_summary_tree(text_chunks, llm, tokenizer, overlap, merge_num)
+        self.summary_tree.build_summary_tree(text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=use_cache)
         self.entity_graph.build_graph(text_chunks, nlp=self.nlp, use_cache=use_cache)
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
@@ -116,7 +124,7 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
             tokenizer=self.tokenizer,
         )
 
-    def index(self, chunks: list[Chunk], overlap: int):
+    def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
         """Add the input chunks into its own database.
 
         Args:
@@ -132,6 +140,7 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
             tokenizer=self.tokenizer,
             overlap=overlap,
             merge_num=16,
+            use_cache=authorize_cache_recycling,
         )
 
         self.initialize_retriever()

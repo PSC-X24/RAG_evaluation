@@ -126,7 +126,7 @@ class RAG:
                 merged.append(chunk)
         return merged
 
-    def initialize_from_documents(self, documents: list[SourceDocument]):
+    def initialize_from_documents(self, documents: list[SourceDocument], **kwargs):
         """Initialize the RAG system from a list of documents.
 
         Args:
@@ -137,7 +137,7 @@ class RAG:
         all_chunks = []
         for chunked_document in chunked_documents:
             all_chunks.extend(chunked_document.chunks)
-        self.indexer_retriever.index(all_chunks, self.chunker.overlap())
+        self.indexer_retriever.index(all_chunks, self.chunker.overlap(), **kwargs)
 
     def initialize_from_serialized_database(self, data: bytes):
         """Initialize the RAG system from a serialized database.

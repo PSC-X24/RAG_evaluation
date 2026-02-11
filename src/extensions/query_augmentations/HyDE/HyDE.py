@@ -22,7 +22,7 @@ api_key = os.getenv("MISTRAL_API_KEY")
 
 class HyDE(QueryAugmenter):
     """HyDE query augmenter using Mistral LLM to generate hypothetical documents.
-    
+
     Generates one or more hypothetical document passages that could answer
     the user's query, then returns these as augmented queries for retrieval.
     The generated passages are embedded and searched, potentially improving
@@ -38,13 +38,14 @@ class HyDE(QueryAugmenter):
         num_hypothetical_docs: int = 1,
     ):
         """Initialize HyDE augmenter.
-        
+
         Args:
             api_key: Mistral API key (defaults to MISTRAL_API_KEY env var).
             model: Mistral model to use for generation (small models recommended for speed/cost).
             max_retries: Maximum number of retry attempts for API calls.
             max_calls_per_second: Rate limit for API calls.
             num_hypothetical_docs: Number of hypothetical documents to generate per query.
+
         """
         if not api_key:
             raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
@@ -56,7 +57,7 @@ class HyDE(QueryAugmenter):
 
     def _build_hyde_prompt(self, query: str) -> str:
         """Build prompt for generating a hypothetical document.
-        
+
         The prompt instructs the model to generate a concise passage that would
         answer the question, written as if it came from a document chunk.
         """
@@ -71,16 +72,17 @@ class HyDE(QueryAugmenter):
 
     def _generate_hypothetical_document(self, query: str) -> str:
         """Generate a single hypothetical document for the query.
-        
+
         Args:
             query: The user's query.
-            
+
         Returns:
             Generated hypothetical document text, or empty string on failure.
+
         """
         prompt = self._build_hyde_prompt(query)
         messages = [{"role": "user", "content": prompt}]
-        
+
         for attempt in range(1, self.max_retries + 1):
             self.rate_limiter.wait_if_needed()
             try:
@@ -102,26 +104,29 @@ class HyDE(QueryAugmenter):
 
     def augment(self, query: str) -> list[str]:  # type: ignore[override]
         """Augment query using HyDE method.
-        
+
         Generates hypothetical documents that could answer the query,
         then returns these as additional retrieval queries alongside
         the original query.
-        
+
         Args:
             query: The original user query.
-            
+
         Returns:
             List of query strings: [original_query, hypothetical_doc1, hypothetical_doc2, ...]
             If generation fails, returns just [original_query].
+
         """
         augmented_queries = [query]  # Always include original query first
-        
+
         for i in range(self.num_hypothetical_docs):
             hyde_doc = self._generate_hypothetical_document(query)
             if hyde_doc and hyde_doc.strip():
                 augmented_queries.append(hyde_doc)
-        
+
         return augmented_queries
+
+    # TODO Add averaging of multiple augmented documents embeddings (1. Normalize all embeddings 2. Average them) But it requires to accept embeddings instead of the query
 
 
 __all__ = ["HyDE"]

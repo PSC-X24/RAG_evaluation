@@ -14,7 +14,6 @@ class MistralPipelineWrapper:
 
     def __call__(self, prompt: str):
         content = self.send_request(prompt)
-        print(f"Received response: {content}\n")
         return [{"generated_text": f"{prompt}{content}"}]
 
     def send_request(self, prompt: str, retries_left=10) -> str:
