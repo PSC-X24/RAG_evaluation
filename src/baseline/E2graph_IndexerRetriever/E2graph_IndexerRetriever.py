@@ -1,14 +1,18 @@
 import os
 
 from transformers import AutoTokenizer, pipeline
+import networkx as nx
+import matplotlib.pyplot as plt
 
 from src.architecture.Chunking import Chunk
 from src.architecture.index_retrieve import Database, IndexerRetriever
 from src.baseline.E2graph_IndexerRetriever.build_summary_tree import build_tree
 from src.baseline.E2graph_IndexerRetriever.extract_graph import SpacyExtractor, extract_graph
 from src.baseline.E2graph_IndexerRetriever.query import Retriever
+from src.baseline.E2graph_IndexerRetriever.build_summary_tree import visualize_summary_tree
 from src.baseline.llm import llm_mistral_medium
 from src.baseline.tokenizer import tokenizer_mistral_7B
+from src.baseline.baselineChunker import BaselineChunker
 
 
 class Summary_tree(Database):
@@ -36,7 +40,7 @@ class Summary_tree(Database):
 class Entity_graph(Database):
     """Graph with undirected weighted edge between any two entities that co-occur within the same sentence, where the edge weight reflects their sentence-level co-occurrence frequency."""
 
-    graph: dict = None  # The entity graph structure.
+    graph: nx.Graph | None = None  # The entity graph structure.
     index: dict = None  # Mapping from entity to node index in the graph.
     appearance_count: dict = (
         None  # Mapping from entity to its appearance count in the text and each leaf to the entities it contains.
@@ -105,6 +109,22 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         self.database: E2Graph_database = database
         self.retriever = None
 
+    def print_database(self):
+        """Print the database."""
+        
+        nx.draw(self.database.entity_graph.graph, with_labels=True)
+        plt.show()
+
+        visualize_summary_tree(
+            tree=self.database.summary_tree.tree,
+            show_graph=True,
+            max_text_len=120,
+        )
+
+        #print(self.database.entity_graph.index)
+        #print(self.database.entity_graph.appearance_count)
+        
+
     def initialize_retriever(self):
         """Initialize the retriever with the current database."""
         self.retriever: Retriever = Retriever(
@@ -171,3 +191,22 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
             raise ValueError("No chunks retrieved for the given query.")
 
         return retrieved_chunks
+
+
+
+if __name__ == "__main__":
+    nb_of_lines = 20
+
+    with open("src//baseline//E2graph_IndexerRetriever//test_chunks//bible_extract.txt", encoding="utf-8") as f:
+        lines = f.readlines()
+
+    # Join all lines into a single string containing the full file content.
+    full_text = "".join(lines)
+
+    BaselineChunker = BaselineChunker()
+    sample_text = BaselineChunker._chunk_text(full_text, base_meta={}, document_id=1, document_title='The bible', page_span=None)
+
+    database = E2Graph_database()
+    e2graph_indexer_retriever = E2_graph_IndexerRetriever(database)
+    e2graph_indexer_retriever.index(sample_text)
+    e2graph_indexer_retriever.print_database()

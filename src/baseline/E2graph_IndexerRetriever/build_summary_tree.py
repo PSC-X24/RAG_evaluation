@@ -1,8 +1,11 @@
 import json
 import os
 import time
+from textwrap import shorten
 
-from transformers import AutoTokenizer, pipeline
+import matplotlib.pyplot as plt  # type: ignore[import-untyped]
+import networkx as nx  # type: ignore[import-untyped]
+from transformers import AutoTokenizer, pipeline  # pyright: ignore[reportMissingImports]
 
 from src.baseline.E2graph_IndexerRetriever import cache_folder
 from src.baseline.E2graph_IndexerRetriever.prompt_dict import Prompts
@@ -111,23 +114,219 @@ def build_tree(
         to_summarize = [f"summary_{level}_{i}" for i in range(new_summary_id_count)]
         level += 1
 
-    # NOTE: Check if we end up having a single root or multiple roots, and maybe do a final summary
-
     # save the cache.
     os.makedirs(cache_folder, exist_ok=True)
     with open(os.path.join(cache_folder, "tree.json"), "w", encoding="utf-8") as f:
         json.dump(cache, f, ensure_ascii=False, indent=4)
     build_end_time = time.time()
     return_time = build_end_time - build_start_time
+
     return cache, return_time
+
+
+def _find_roots(tree: dict[str, dict]) -> list[str]:
+    """Return the ids of root nodes in the summary tree.
+
+    A root is any node that:
+    - has children, and
+    - either has an empty/None parent field or a parent id that is not present in the tree.
+    """
+    roots: list[str] = []
+    for node_id, node in tree.items():
+        children = node.get("children")
+        if not children:
+            # Leaves are never treated as roots, even if parent metadata is inconsistent.
+            continue
+
+        parent = node.get("parent")
+        is_no_parent = parent in (None, [], "")
+        is_orphan = isinstance(parent, str) and parent not in tree
+
+        if is_no_parent or is_orphan:
+            roots.append(node_id)
+    return roots
+
+
+def _build_children_map(tree: dict[str, dict]) -> dict[str, list[str]]:
+    """Build a simple node -> children mapping from the cached tree."""
+    children_map: dict[str, list[str]] = {}
+    for node_id, node in tree.items():
+        children = node.get("children") or []
+        # Ensure we only keep children that actually exist in the tree.
+        children_map[node_id] = [child for child in children if child in tree]
+    return children_map
+
+
+def _assign_positions(
+    node_id: str,
+    depth: int,
+    children_map: dict[str, list[str]],
+    pos: dict[str, tuple[float, float]],
+    x_counter: list[float],
+    vertical_spacing: float = 1.5,
+    horizontal_spacing: float = 1.5,
+) -> None:
+    """Recursively assign 2D positions to nodes for a tidy tree layout.
+
+    Leaves are placed from left to right, and internal nodes are centered
+    above their children.
+    """
+    children = children_map.get(node_id, [])
+
+    if not children:
+        # Place leaf at current x position.
+        pos[node_id] = (x_counter[0], -depth * vertical_spacing)
+        x_counter[0] += horizontal_spacing
+        return
+
+    # First place all children.
+    for child in children:
+        _assign_positions(
+            child,
+            depth + 1,
+            children_map,
+            pos,
+            x_counter,
+            vertical_spacing=vertical_spacing,
+            horizontal_spacing=horizontal_spacing,
+        )
+
+    # Then center this node above its children.
+    child_xs = [pos[child][0] for child in children]
+    pos[node_id] = (sum(child_xs) / len(child_xs), -depth * vertical_spacing)
+
+
+def _pretty_print_tree(
+    tree: dict[str, dict],
+    node_id: str,
+    children_map: dict[str, list[str]],
+    indent: str = "",
+    is_last: bool = True,
+    max_text_len: int = 120,
+) -> None:
+    """Print a text-based view of the tree with indentation and snippets."""
+    prefix = indent + ("└── " if is_last else "├── ")
+    node = tree[node_id]
+    raw_text = node.get("text", "")
+    # Collapse whitespace and show only a short preview.
+    normalized = " ".join(str(raw_text).split())
+    snippet = shorten(normalized, width=max_text_len, placeholder="…")
+    print(f"{prefix}{node_id}: {snippet}")
+
+    children = children_map.get(node_id, [])
+    if not children:
+        return
+
+    new_indent = indent + ("    " if is_last else "│   ")
+    for idx, child_id in enumerate(children):
+        _pretty_print_tree(
+            tree,
+            child_id,
+            children_map,
+            indent=new_indent,
+            is_last=idx == len(children) - 1,
+            max_text_len=max_text_len,
+        )
+
+
+def visualize_summary_tree(
+    tree: dict[str, dict],
+    show_graph: bool = True,
+    max_text_len: int = 120,
+) -> None:
+    """Visualize a cached summary tree both textually and as a plotted graph.
+
+    This function expects a JSON cache in the same format as ``tree.json``:
+    node_id -> {\"text\": str, \"children\": list[str] | None, \"parent\": str | list[str] | None}.
+
+    - It first prints a readable, indented text representation of the tree,
+      showing each node id and a short snippet of its text.
+    - Optionally, it then opens a matplotlib window with a tidy tree layout
+      rendered via networkx.
+
+    Args:
+        cache_path: Optional path to a JSON cache. Defaults to the standard
+            ``tree.json`` under ``cache_folder``.
+        show_graph: If True, display a matplotlib figure with the tree.
+        max_text_len: Maximum number of characters to show per node in the
+            textual tree view.
+    """
+    
+    if not tree:
+        print("Summary tree is empty.")
+        return
+
+    roots = _find_roots(tree)
+    if not roots:
+        print("No roots found in the summary tree; nothing to visualize.")
+        return
+
+    children_map = _build_children_map(tree)
+
+    # 1) Textual view.
+    print("Summary tree (textual view):")
+    for idx, root_id in enumerate(roots):
+        _pretty_print_tree(
+            tree,
+            root_id,
+            children_map,
+            indent="",
+            is_last=idx == len(roots) - 1,
+            max_text_len=max_text_len,
+        )
+
+    if not show_graph:
+        return
+
+    # 2) Graph view with networkx + matplotlib.
+    G = nx.DiGraph()
+    for node_id, node in tree.items():
+        G.add_node(node_id, text=node.get("text", ""))
+        for child_id in children_map.get(node_id, []):
+            G.add_edge(node_id, child_id)
+
+    pos: dict[str, tuple[float, float]] = {}
+    x_counter = [0.0]
+    for root_id in roots:
+        _assign_positions(root_id, 0, children_map, pos, x_counter)
+        # Add a bit of horizontal spacing between disjoint trees.
+        x_counter[0] += 1.5
+
+    plt.figure(figsize=(12, 8))
+    nx.draw(
+        G,
+        pos,
+        with_labels=False,
+        arrows=True,
+        node_size=1500,
+        node_color="#D8E6FF",
+        edge_color="#888888",
+        linewidths=1.0,
+        width=1.0,
+    )
+
+    # Draw node labels as id + short text snippet for readability.
+    labels: dict[str, str] = {}
+    for node_id, data in G.nodes(data=True):
+        raw_text = data.get("text", "")
+        normalized = " ".join(str(raw_text).split())
+        snippet = shorten(normalized, width=max_text_len, placeholder="…")
+        labels[node_id] = f"{node_id}\n{snippet}"
+
+    nx.draw_networkx_labels(G, pos, labels=labels, font_size=6)
+
+    plt.title("Summary Tree")
+    plt.axis("off")
+    plt.tight_layout()
+    plt.show()
 
 
 if __name__ == "__main__":
     from src.baseline.llm import llm_mistral_medium
-    from src.baseline.tokenizer import tokenizer_mistral_medium
+    from src.baseline.tokenizer import tokenizer_mistral_7B
 
     llm = llm_mistral_medium()
-    tokenizer = tokenizer_mistral_medium()
+    tokenizer = tokenizer_mistral_7B()
 
     # sample_text = [
     #     "John Doe, a software engineer at Google, visited New York last week. ",
