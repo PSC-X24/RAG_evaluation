@@ -15,6 +15,7 @@ env
 .cache/
 cache/
 __pycache__/
+rag_evaluation.egg-info/
 
 # Notebooks
 .ipynb_checkpoints
