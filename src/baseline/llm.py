@@ -13,7 +13,6 @@ class MistralPipelineWrapper:
         self.model = model
 
     def __call__(self, prompt: str):
-        print(f"Sending prompt to Mistral model '{self.model}': {prompt}")
         content = self.send_request(prompt)
         print(f"Received response: {content}\n")
         return [{"generated_text": f"{prompt}{content}"}]
