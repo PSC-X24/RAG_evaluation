@@ -25,3 +25,8 @@ class Chunker(ABC):
 
         """
         pass
+
+    @abstractmethod
+    def overlap() -> int:
+        """Return the number of tokens to overlap between chunks."""
+        pass

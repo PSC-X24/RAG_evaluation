@@ -60,10 +60,7 @@ def build_tree(
     """Build the tree from the text."""
     build_start_time = time.time()
     if os.path.exists(cache_folder) and recycle_cache:
-        pass
-        # TODO comprendre POURQUOI ça passe par ici alors que recycle_cache est False
-
-        # return load_cache_summary(os.path.join(cache_folder, "tree.json")), -1
+        return load_cache_summary(os.path.join(cache_folder, "tree.json")), -1
 
     cache = {}
 

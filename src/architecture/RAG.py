@@ -33,8 +33,7 @@ class RAG:
         self.query_augmenter = query_augmenter
 
     def augment_queries(self, query: str) -> list[str]:
-        """
-        Augment the input query by generating variations if a query augmenter is available.
+        """Augment the input query by generating variations if a query augmenter is available.
 
         This method takes a single query and optionally generates alternative query formulations
         using the configured query augmenter. It ensures the original query is always included
@@ -54,6 +53,7 @@ class RAG:
         Example:
             >>> rag.augment_queries("What is RAG?")
             ["What is RAG?", "Explain RAG", "What does RAG mean?"]
+
         """
         if self.query_augmenter is None:
             return [query]
@@ -77,8 +77,10 @@ class RAG:
         Args:
             query (str): The input query to retrieve chunks for.
             top_k (int, optional): The number of top chunks to retrieve. Defaults to 5.
+
         Returns:
             list[Chunk]: A list of retrieved chunks for the given query.
+
         """
         try:
             return self.indexer_retriever.retrieve(query, top_k=top_k)
@@ -94,6 +96,7 @@ class RAG:
 
         Returns:
             tuple: A unique key representing the chunk based on its content and metadata.
+
         """
         return (
             chunk.get_content(),
@@ -107,8 +110,10 @@ class RAG:
         Args:
             queries (list[str]): The list of queries to retrieve chunks for.
             top_k (int, optional): The number of top chunks to retrieve for each query. Defaults to 5.
+
         Returns:
             list[Chunk]: A merged list of retrieved chunks for all queries, with duplicates removed.
+
         """
         merged: list[Chunk] = []
         seen = set()
@@ -121,7 +126,7 @@ class RAG:
                 merged.append(chunk)
         return merged
 
-    def initialize_from_documents(self, documents: list[SourceDocument]):
+    def initialize_from_documents(self, documents: list[SourceDocument], **kwargs):
         """Initialize the RAG system from a list of documents.
 
         Args:
@@ -132,7 +137,7 @@ class RAG:
         all_chunks = []
         for chunked_document in chunked_documents:
             all_chunks.extend(chunked_document.chunks)
-        self.indexer_retriever.index(all_chunks)
+        self.indexer_retriever.index(all_chunks, self.chunker.overlap(), **kwargs)
 
     def initialize_from_serialized_database(self, data: bytes):
         """Initialize the RAG system from a serialized database.
