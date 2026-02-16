@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -31,11 +32,9 @@ class ValidationScores(BaseModel):
     chunk_relevance: int
     answer_accuracy: int
     rationale: str  # generated rationale for the given scores
-    reviewed_by_human: (
-        bool  # should be true if created by humans, and false otherwise unless humans verified every question
-    )
+    reviewed_by_human: bool  # should be true if created by humans, and false otherwise unless humans verified every question
 
-    def to_json(self) -> dict[str, object]:
+    def to_json(self) -> dict[str, Any]:
         """Convert to JSON-serializable dictionary."""
         return {
             "overall_quality": self.overall_quality,
@@ -47,7 +46,7 @@ class ValidationScores(BaseModel):
         }
 
     @classmethod
-    def from_json(cls, data: dict[str, object]) -> "ValidationScores":
+    def from_json(cls, data: dict[str, Any]) -> "ValidationScores":
         """Create from JSON-serializable dictionary."""
         return cls(
             overall_quality=data["overall_quality"],

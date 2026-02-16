@@ -5,7 +5,12 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from src.models import RagDataset, RagDatasetQuestion, SourceDocument, ValidationScores
+from src.document_models import (
+    RagDataset,
+    RagDatasetQuestion,
+    SourceDocument,
+    ValidationScores,
+)
 
 DATA_DIR = Path("data")
 DATASET_JSON_FILENAME = "dataset.json"
@@ -120,7 +125,9 @@ def _load_validation_scores(validation_data: dict) -> ValidationScores:
     )
 
 
-def _load_dataset_question(question_data: dict, dataset_name: str) -> RagDatasetQuestion:
+def _load_dataset_question(
+    question_data: dict, dataset_name: str
+) -> RagDatasetQuestion:
     """Load a single dataset question from JSON data.
 
     Args:
@@ -138,7 +145,9 @@ def _load_dataset_question(question_data: dict, dataset_name: str) -> RagDataset
         question=question_data["question"],
         answer=question_data["answer"],
         relevant_chunks=question_data.get("relevant_chunks", []),
-        validation_scores=_load_validation_scores(question_data.get("validation_scores", {})),
+        validation_scores=_load_validation_scores(
+            question_data.get("validation_scores", {})
+        ),
     )
 
 

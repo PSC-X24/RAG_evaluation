@@ -1,7 +1,7 @@
 """Module defining all the RAG implementations."""
 
-from .mistralRAG import mistralRAG
+from .denseRAG import MistralRAG
 
 __all__ = [
-    mistralRAG,
+    MistralRAG,
 ]

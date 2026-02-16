@@ -4,7 +4,6 @@ This script tests the HyDE implementation by generating hypothetical
 documents for sample queries and displaying them.
 """
 
-import os
 import sys
 from pathlib import Path
 
@@ -64,7 +63,7 @@ def test_hyde_generation():
             print(f"\n✓ Generated {len(augmented)} queries:\n")
 
             # Display original query
-            print(f"[ORIGINAL QUERY]")
+            print("[ORIGINAL QUERY]")
             print(f"{augmented[0]}")
             print()
 

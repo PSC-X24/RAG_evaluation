@@ -2,7 +2,7 @@ from rich.columns import Columns
 from rich.console import Console, Group
 from rich.panel import Panel
 
-from src.baseline.mistralRAG import MistralRAG
+from src.pipelines.denseRAG import MistralRAG
 from src.datasets.datasets import load_dataset
 
 console = Console()
@@ -36,10 +36,13 @@ def test_mistral_rag():
                 f"[dim]Loaded {len(documents)} documents: {[f'Doc {d.id} ({d.title})' for d in documents]}[/dim]"
             )
 
-            rag.create_index_from_dataset(dataset_name)
+            documents = load_documents_from_dataset(dataset_name, verbose=False)
+            if not documents:
+                raise ValueError(f"No documents found for dataset '{dataset_name}'.")
+            rag.initialize_from_documents(documents)
 
             # Check how many chunks were indexed
-            total_chunks = len(rag.indexer_retriever._stored_chunks)
+            total_chunks = len(rag.indexer_retriever._stored_chunks)  # type: ignore # TODO why is there _stored_chunks in the indexer_retriever
             console.print(f"[dim]Indexed {total_chunks} total chunks[/dim]")
 
         except Exception as e:
@@ -63,9 +66,11 @@ def test_mistral_rag():
             # Also check what chunks contain the expected text (for debugging)
             query_lower = question.question.lower()
             if "patience" in query_lower or "longueur" in query_lower:
-                console.print("[dim]Searching for chunks containing 'Patience' or 'longueur'...[/dim]")
+                console.print(
+                    "[dim]Searching for chunks containing 'Patience' or 'longueur'...[/dim]"
+                )
                 matching_chunks = []
-                for i, chunk in enumerate(rag.indexer_retriever._stored_chunks):
+                for i, chunk in enumerate(rag.indexer_retriever._stored_chunks):  # type: ignore
                     content = chunk.get_content().lower()
                     if "patience" in content or "longueur" in content:
                         doc_id = getattr(chunk, "document_id", None)
@@ -74,22 +79,31 @@ def test_mistral_rag():
                             if hasattr(chunk, "page_span") and chunk.page_span
                             else None
                         )
-                        matching_chunks.append((i, doc_id, page, chunk.get_content()[:150]))
+                        matching_chunks.append(
+                            (i, doc_id, page, chunk.get_content()[:150])
+                        )
                 if matching_chunks:
                     console.print(
                         f"[dim]Found {len(matching_chunks)} chunks containing 'Patience' or 'longueur':[/dim]"
                     )
                     for idx, doc_id, page, preview in matching_chunks[:5]:
-                        console.print(f"[dim]  - Index {idx}, Doc {doc_id}, Page {page}: {preview}...[/dim]")
+                        console.print(
+                            f"[dim]  - Index {idx}, Doc {doc_id}, Page {page}: {preview}...[/dim]"
+                        )
                 else:
-                    console.print("[yellow]No chunks found containing 'Patience' or 'longueur'![/yellow]")
+                    console.print(
+                        "[yellow]No chunks found containing 'Patience' or 'longueur'![/yellow]"
+                    )
 
             # Get answer
             if hasattr(rag, "retrieve"):
+                raise NotImplementedError(
+                    "This place needs to be fixed because rag.retrieve does not exist..."
+                )  # TODO
                 answer = rag.retrieve(question)
                 answer_text = answer.answer
             else:
-                from src.models import RagAnswer
+                from src.document_models import RagAnswer
 
                 answer_str = rag.answer_question(question.question)
                 answer = RagAnswer(answer=answer_str, retrieved_chunks=[])
@@ -121,7 +135,9 @@ def test_mistral_rag():
 
                     # Get chunk content and truncate to 100 characters
                     content = chunk.get_content()
-                    truncated_content = content[:100] + "..." if len(content) > 100 else content
+                    truncated_content = (
+                        content[:100] + "..." if len(content) > 100 else content
+                    )
 
                     # Create panel for this chunk
                     chunk_panel = Panel(
@@ -142,10 +158,14 @@ def test_mistral_rag():
 
                 # Group panels in pairs for 2-column layout
                 for i in range(0, len(chunk_panels), 2):
-                    columns = Columns([chunk_panels[i], chunk_panels[i + 1]], equal=True, expand=True)
-                    main_content_items.append(columns)
+                    columns = Columns(
+                        [chunk_panels[i], chunk_panels[i + 1]], equal=True, expand=True
+                    )
+                    main_content_items.append(columns)  # type: ignore #TODO check type error?
             else:
-                main_content_items.append(Panel("[dim]No chunks retrieved[/dim]", border_style="dim"))
+                main_content_items.append(
+                    Panel("[dim]No chunks retrieved[/dim]", border_style="dim")
+                )
 
             # Create main panel containing all sub-panels
             main_panel_content = Group(*main_content_items)

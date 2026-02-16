@@ -18,6 +18,10 @@ from src.classes import RateLimiter
 
 load_dotenv()
 api_key = os.getenv("MISTRAL_API_KEY")
+if not api_key:
+    raise ValueError(
+        "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
+    )
 
 
 class HyDE(QueryAugmenter):
@@ -48,7 +52,9 @@ class HyDE(QueryAugmenter):
 
         """
         if not api_key:
-            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
+            raise ValueError(
+                "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
+            )
         self.client = Mistral(api_key=api_key)
         self.model = model
         self.max_retries = max_retries
@@ -81,14 +87,14 @@ class HyDE(QueryAugmenter):
 
         """
         prompt = self._build_hyde_prompt(query)
-        messages = [{"role": "user", "content": prompt}]
+        messages: list[dict[str, str]] = [{"role": "user", "content": prompt}]
 
         for attempt in range(1, self.max_retries + 1):
             self.rate_limiter.wait_if_needed()
             try:
-                resp = self.client.chat.complete(model=self.model, messages=messages)
+                resp = self.client.chat.complete(model=self.model, messages=messages)  # type: ignore
                 content = resp.choices[0].message.content
-                return content.strip() if content else ""
+                return content.strip() if content and isinstance(content, str) else ""
             except Exception as e:
                 error_text = str(e)
                 is_rate_limited = "429" in error_text or "rate" in error_text.lower()
@@ -97,7 +103,9 @@ class HyDE(QueryAugmenter):
                     time.sleep(backoff_seconds)
                     continue
                 # Log error but don't crash
-                print(f"HyDE generation error (attempt {attempt}/{self.max_retries}): {e}")
+                print(
+                    f"HyDE generation error (attempt {attempt}/{self.max_retries}): {e}"
+                )
                 if attempt == self.max_retries:
                     return ""
         return ""

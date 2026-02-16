@@ -1,6 +1,6 @@
 """Evaluator for retrieval metrics on RagDatasetAnswers."""
 
-from src.models import (
+from src.document_models import (
     RagAnswer,
     RagDatasetAnswer,
     RagDatasetAnswers,
@@ -38,7 +38,7 @@ class RetrievalMetricsEvaluator:
 
     """
 
-    def __init__(self, metrics: list[str] = None):
+    def __init__(self, metrics: list[str] | None = None):
         self.metrics = metrics or [
             "precision",
             "recall",
@@ -121,7 +121,9 @@ class RetrievalMetricsEvaluator:
         return scores
 
 
-def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers, verbose: bool = True) -> None:
+def evaluate_metrics_for_dataset(
+    dataset_answers: RagDatasetAnswers, verbose: bool = True
+) -> None:
     """Evaluate metrics for a dataset and optionally display results.
 
     This function evaluates metrics in-place on the dataset_answers object.
@@ -176,7 +178,9 @@ def evaluate_metrics_for_dataset(dataset_answers: RagDatasetAnswers, verbose: bo
         print("Summary of Retrieval Metrics:")
         for metric_name, value in summary.items():
             # Show integers as integers, floats with 3 decimal places
-            if isinstance(value, int) or (isinstance(value, float) and value.is_integer()):
+            if isinstance(value, int) or (
+                isinstance(value, float) and value.is_integer()
+            ):
                 print(f"{metric_name}: {int(value)}")
             else:
                 print(f"{metric_name}: {value:.3f}")

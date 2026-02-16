@@ -28,12 +28,12 @@ class IndexerRetriever(ABC):
         self.top_k = top_k
 
     @abstractmethod
-    def index(self, chunks: list[Chunk]):
+    def index(self, chunks: list[Chunk], overlap: int):
         """Add the input chunks into its own database.
 
         Args:
             chunks: The input chunks to be indexed.
-
+            overlap: The overlap between chunks in characters.
         """
         pass
 

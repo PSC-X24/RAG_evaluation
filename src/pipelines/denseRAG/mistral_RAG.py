@@ -14,11 +14,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from src.architecture.RAG import RAG
-from src.baseline.baselineChunker import BaselineChunker
-from src.baseline.mistralInference import MistralInference
-from src.baseline.mistralRAG.mistralIndexerRetriever import MistralIndexerRetriever
-from src.classes import Document
 from src.datasets.datasets import load_documents_from_dataset
+from src.pipelines.baselineChunker import BaselineChunker
+from src.pipelines.mistralInference import MistralInference
+from src.pipelines.denseRAG.mistral_IndexerRetriever import MistralIndexerRetriever
+from src.classes import Document
 
 
 class MistralRAG(RAG):
@@ -30,15 +30,21 @@ class MistralRAG(RAG):
         "version": "1.0.0",
     }
 
-    def __init__(self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"):
+    def __init__(
+        self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"
+    ):
         load_dotenv()
         api_key = os.getenv("MISTRAL_API_KEY")
 
         if not api_key:
-            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
-        chunker = BaselineChunker(chunk_size=chunk_size)
-        indexer = MistralIndexerRetriever(api_key=api_key, top_k=top_k)
-        inference = MistralInference(api_key=api_key, model=model)
+            raise ValueError(
+                "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
+            )
+        chunker: BaselineChunker = BaselineChunker(chunk_size=chunk_size)
+        indexer: MistralIndexerRetriever = MistralIndexerRetriever(
+            api_key=api_key, top_k=top_k
+        )
+        inference: MistralInference = MistralInference(api_key=api_key, model=model)
         super().__init__(chunker, indexer, inference)
 
     # Convenience initialization from dataset ---------------------------
@@ -60,7 +66,9 @@ if __name__ == "__main__":
     rag = MistralRAG(chunk_size=2048, top_k=5, model="mistral-medium")
     start_time = datetime.now()
     try:
-        rag.create_index_from_dataset("financeQA")
+        # rag.create_index_from_dataset("financeQA")
+        documents = load_documents_from_dataset("financeQA", verbose=False)
+        rag.initialize_from_documents(documents)
     except (FileNotFoundError, ValueError):
         dummy_path = Path("tests/dummy_data.txt")
         if dummy_path.exists():
@@ -81,7 +89,7 @@ if __name__ == "__main__":
             labels=[],
             pages_content=[dummy_text],
         )
-        rag.initialize_from_documents([fallback_doc])
+        rag.initialize_from_documents([fallback_doc])  # type: ignore
         print(f"Loaded fallback document from {fallback_source} for indexing.")
     end_time = datetime.now()
     print(f"Indexing completed in {end_time - start_time}")

@@ -8,8 +8,10 @@ Takes a list of SourceDocument objects and returns a list of ChunkedDocument obj
 
 from __future__ import annotations
 
+from typing import Sequence
+
 from src.architecture.Chunking import Chunker
-from src.models.document import ChunkedDocument, SourceDocument, TextChunk
+from src.document_models.document import ChunkedDocument, SourceDocument, TextChunk
 
 
 class BaselineChunker(Chunker):
@@ -29,9 +31,11 @@ class BaselineChunker(Chunker):
 
         """
         self.chunk_size = chunk_size
-        self.overlap_size = chunk_size // 10  # 10% overlap to preserve context across chunk boundaries
+        self.overlap_size = (
+            chunk_size // 10
+        )  # 10% overlap to preserve context across chunk boundaries
         self.use_page_breaks = use_page_breaks
-        
+
     def overlap(self) -> int:
         """Return the overlap size in characters."""
         return self.overlap_size
@@ -57,15 +61,17 @@ class BaselineChunker(Chunker):
                 List of TextChunk objects.
 
         """
-        
+
         chunks: list[TextChunk] = []
         for i in range(0, len(text), self.chunk_size):
-            part = text[i : i + self.chunk_size + self.overlap_size] # overlap with next chunk to preserve context across boundaries
+            part = text[
+                i : i + self.chunk_size + self.overlap_size
+            ]  # overlap with next chunk to preserve context across boundaries
             if part.strip():
                 chunk_meta = dict(base_meta)
                 chunk_meta["offset_start"] = i
                 chunk_meta["offset_end"] = i + len(part)
-                chunk_meta['overlap'] = self.overlap_size  # for evaluation purposes
+                chunk_meta["overlap"] = self.overlap_size  # for evaluation purposes
                 chunks.append(
                     TextChunk(
                         content=part,
@@ -87,10 +93,10 @@ class BaselineChunker(Chunker):
                 ChunkedDocument containing all chunks from the SourceDocument.
 
         """
-        chunks: list[TextChunk] = []
+        chunks: Sequence[TextChunk] = []
 
         if isinstance(data_file, SourceDocument):
-            base_meta = {"title": data_file.title}
+            base_meta: dict[str, str | int] = {"title": data_file.title}
             base_meta.update(data_file.metadata)
 
             if data_file.pages_content and self.use_page_breaks:
@@ -120,11 +126,15 @@ class BaselineChunker(Chunker):
                 chunks.extend(content_chunks)
         else:
             # Fallback: attempt generic attribute access
-            content = getattr(data_file, "complete_content", getattr(data_file, "content", ""))
+            content = getattr(
+                data_file, "complete_content", getattr(data_file, "content", "")
+            )
             meta = getattr(data_file, "metadata", {})
             # Try to extract document_id and document_title from fallback object
             document_id = getattr(data_file, "id", None)
-            document_title = getattr(data_file, "title", getattr(data_file, "filename", None))
+            document_title = getattr(
+                data_file, "title", getattr(data_file, "filename", None)
+            )
             if content:
                 chunks = self._chunk_text(
                     content,
@@ -134,7 +144,7 @@ class BaselineChunker(Chunker):
                 )
 
         document_metadata = getattr(data_file, "metadata", {})
-        return ChunkedDocument(chunks=chunks, metadata=document_metadata)
+        return ChunkedDocument(chunks=chunks, metadata=document_metadata)  # type: ignore
 
     def chunk(self, data: list[SourceDocument]) -> list[ChunkedDocument]:
         """Chunk a list of SourceDocument objects into a list of ChunkedDocument objects.

@@ -1,5 +1,5 @@
 """Initialization for the MistralRAG module; the basic RAG implementation."""
 
-from .mistralRAG import MistralRAG
+from .mistral_RAG import MistralRAG
 
 __all__ = ["MistralRAG"]

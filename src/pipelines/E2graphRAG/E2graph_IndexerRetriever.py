@@ -1,31 +1,30 @@
-import os
-
-from transformers import AutoTokenizer, pipeline
+from typing import Any
+from transformers import AutoTokenizer, Pipeline
 import networkx as nx
 import matplotlib.pyplot as plt
 
 from src.architecture.Chunking import Chunk
-from src.architecture.index_retrieve import Database, IndexerRetriever
-from src.baseline.E2graph_IndexerRetriever.build_summary_tree import build_tree
-from src.baseline.E2graph_IndexerRetriever.extract_graph import SpacyExtractor, extract_graph
-from src.baseline.E2graph_IndexerRetriever.query import Retriever
-from src.baseline.E2graph_IndexerRetriever.build_summary_tree import visualize_summary_tree
-from src.baseline.llm import llm_mistral_medium
-from src.baseline.tokenizer import tokenizer_mistral_7B
-from src.baseline.baselineChunker import BaselineChunker
+from src.architecture.IndexRetrieve import Database, IndexerRetriever
+from src.pipelines.E2graphRAG.build_summary_tree import build_tree
+from src.pipelines.E2graphRAG.extract_graph import SpacyExtractor, extract_graph
+from src.pipelines.E2graphRAG.query import Retriever
+from src.pipelines.E2graphRAG.build_summary_tree import visualize_summary_tree
+from src.pipelines.llm import llm_mistral_medium
+from src.pipelines.tokenizer import tokenizer_mistral_7B
+from src.pipelines.baselineChunker import BaselineChunker
 
 
 class Summary_tree(Database):
     """A summary tree database structure for storing and retrieving chunks."""
 
-    tree: dict[str, dict] = None  # The summary tree structure, with
+    tree: dict[str, dict] | None = None  # The summary tree structure, with
     # leaf key in the format of "leaf_{i}"
     # key format for summaries: summary_{level}_{i}
 
     def build_summary_tree(
         self,
         text_chunks: list[str],
-        llm: pipeline,
+        llm: Pipeline,
         tokenizer: AutoTokenizer,
         overlap: int,
         merge_num: int,
@@ -33,25 +32,26 @@ class Summary_tree(Database):
     ):
         """Build the summary tree from the text chunks."""
         print("Building summary tree...")
-        self.tree, execution_time = build_tree(
+        result, execution_time = build_tree(
             text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=recycle_cache
         )
+        self.tree = result  # type: ignore
 
     def serialize(self) -> bytes:
         """Serialize the database to a savable binary format."""
-        pass
+        raise NotImplementedError("Serialization not implemented for Summary_tree.")
 
     def deserialize(self, data: bytes):
         """Deserializes the database from a binary format."""
-        pass
+        raise NotImplementedError("Deserialization not implemented for Summary_tree.")
 
 
 class Entity_graph(Database):
     """Graph with undirected weighted edge between any two entities that co-occur within the same sentence, where the edge weight reflects their sentence-level co-occurrence frequency."""
 
     graph: nx.Graph | None = None  # The entity graph structure.
-    index: dict = None  # Mapping from entity to node index in the graph.
-    appearance_count: dict = (
+    index: dict | None = None  # Mapping from entity to node index in the graph.
+    appearance_count: dict | None = (
         None  # Mapping from entity to its appearance count in the text and each leaf to the entities it contains.
     )
 
@@ -61,18 +61,20 @@ class Entity_graph(Database):
         nlp=SpacyExtractor(),
         use_cache: bool = False,
     ):
-        (G, index, appearance_count), execution_time = extract_graph(text=text_chunks, nlp=nlp, use_cache=use_cache)
+        (G, index, appearance_count), execution_time = extract_graph(
+            text=text_chunks, nlp=nlp, use_cache=use_cache
+        )
         self.graph = G
         self.index = index
         self.appearance_count = appearance_count
 
     def serialize(self) -> bytes:
         """Serialize the database to a savable binary format."""
-        pass
+        raise NotImplementedError("Serialization not implemented for Entity_graph.")
 
     def deserialize(self, data: bytes):
         """Deserialize the database from a binary format."""
-        pass
+        raise NotImplementedError("Deserialization not implemented for Entity_graph.")
 
 
 class E2Graph_database(Database):
@@ -88,24 +90,28 @@ class E2Graph_database(Database):
     def build_database(
         self,
         text_chunks: list[str],
-        llm: pipeline,
+        llm: Any,
         tokenizer: AutoTokenizer,
         overlap: int,
         merge_num: int,
         use_cache=False,
     ):
-        self.summary_tree.build_summary_tree(text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=use_cache)
+        self.summary_tree.build_summary_tree(
+            text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=use_cache
+        )
         self.entity_graph.build_graph(text_chunks, nlp=self.nlp, use_cache=use_cache)
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
 
     def serialize(self) -> bytes:
         """Serialize the database to a savable binary format."""
-        pass
+        raise NotImplementedError("Serialization not implemented for E2Graph_database.")
 
     def deserialize(self, data: bytes):
         """Deserialize the database from a binary format."""
-        pass
+        raise NotImplementedError(
+            "Deserialization not implemented for E2Graph_database."
+        )
 
 
 class E2_graph_IndexerRetriever(IndexerRetriever):
@@ -115,36 +121,37 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         self.llm = llm_mistral_medium()
         self.tokenizer = tokenizer_mistral_7B()
         self.database: E2Graph_database = database
-        self.retriever = None
+        self.retriever = None  # type: ignore
 
     def print_database(self):
         """Print the database."""
-        
-        nx.draw(self.database.entity_graph.graph, with_labels=True)
+
+        nx.draw(self.database.entity_graph.graph, with_labels=True)  # type: ignore
         plt.show()
 
         visualize_summary_tree(
-            tree=self.database.summary_tree.tree,
+            tree=self.database.summary_tree.tree,  # type: ignore
             show_graph=True,
             max_text_len=120,
         )
 
-        #print(self.database.entity_graph.index)
-        #print(self.database.entity_graph.appearance_count)
-        
+        # print(self.database.entity_graph.index)
+        # print(self.database.entity_graph.appearance_count)
 
     def initialize_retriever(self):
         """Initialize the retriever with the current database."""
         self.retriever: Retriever = Retriever(
-            cache_tree=self.database.summary_tree.tree,
-            G=self.database.entity_graph.graph,
+            cache_tree=self.database.summary_tree.tree,  # type: ignore
+            G=self.database.entity_graph.graph,  # type: ignore
             index=self.database.entity_graph.index,
-            appearance_count=self.database.entity_graph.appearance_count,
+            appearance_count=self.database.entity_graph.appearance_count,  # type: ignore
             nlp=self.database.nlp,
             tokenizer=self.tokenizer,
         )
 
-    def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
+    def index(
+        self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False
+    ):
         """Add the input chunks into its own database.
 
         Args:
@@ -185,7 +192,9 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         if self.retriever is None:
             raise ValueError("Retriever not initialized. index() first.")
 
-        result = self.retriever.query(query, debug=True, shortest_path_k=4, max_chunk_setting=top_k)
+        result = self.retriever.query(
+            query, debug=True, shortest_path_k=4, max_chunk_setting=top_k
+        )
 
         if not isinstance(result, dict):
             raise ValueError("Retriever returned invalid result format.")
@@ -197,20 +206,28 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         return retrieved_chunks
 
 
-
 if __name__ == "__main__":
     nb_of_lines = 20
 
-    with open("src//baseline//E2graph_IndexerRetriever//test_chunks//bible_extract.txt", encoding="utf-8") as f:
+    with open(
+        "src//baseline//E2graph_IndexerRetriever//test_chunks//bible_extract.txt",
+        encoding="utf-8",
+    ) as f:
         lines = f.readlines()
 
     # Join all lines into a single string containing the full file content.
     full_text = "".join(lines)
 
-    BaselineChunker = BaselineChunker()
-    sample_text = BaselineChunker._chunk_text(full_text, base_meta={}, document_id=1, document_title='The bible', page_span=None)
+    baselineChunker = BaselineChunker()
+    sample_text = baselineChunker._chunk_text(
+        full_text,
+        base_meta={},
+        document_id=1,
+        document_title="The bible",
+        page_span=None,
+    )
 
     database = E2Graph_database()
     e2graph_indexer_retriever = E2_graph_IndexerRetriever(database)
-    e2graph_indexer_retriever.index(sample_text)
+    e2graph_indexer_retriever.index(sample_text, overlap=baselineChunker.overlap())  # type: ignore
     e2graph_indexer_retriever.print_database()

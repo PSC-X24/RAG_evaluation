@@ -45,8 +45,12 @@ class Chunk:
         if not self.document_id:
             return []
         if self.page_span:
-            return [f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_span)]
-        return [f"{self.document_id}.0"]  # page 0 by default, representing the whole document
+            return [
+                f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_span)
+            ]
+        return [
+            f"{self.document_id}.0"
+        ]  # page 0 by default, representing the whole document
 
 
 @dataclass

@@ -1,7 +1,7 @@
 from src.architecture.RAG import RAG
-from src.baseline.baselineChunker import BaselineChunker
-from src.baseline.E2graph_IndexerRetriever.E2graph_IndexerRetriever import E2_graph_IndexerRetriever
-from src.baseline.mistralInference import MistralInference
+from src.pipelines.baselineChunker import BaselineChunker
+from src.pipelines.E2graphRAG.E2graph_IndexerRetriever import E2_graph_IndexerRetriever
+from src.pipelines.mistralInference import MistralInference
 
 
 class E2GraphRAG(RAG):

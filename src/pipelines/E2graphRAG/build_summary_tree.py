@@ -5,18 +5,19 @@ from textwrap import shorten
 
 import matplotlib.pyplot as plt  # type: ignore[import-untyped]
 import networkx as nx  # type: ignore[import-untyped]
-from transformers import AutoTokenizer, pipeline  # pyright: ignore[reportMissingImports]
+from transformers import AutoTokenizer, Pipeline
+from typing import Any
 
-from src.baseline.E2graph_IndexerRetriever import cache_folder
-from src.baseline.E2graph_IndexerRetriever.prompt_dict import Prompts
+from src.pipelines.E2graphRAG import cache_folder
+from src.pipelines.E2graphRAG.prompt_dict import Prompts
 
 
 def sequential_merge(chunks: list[str], tokenizer: AutoTokenizer, overlap: int) -> str:
     """Merge the chunks into a single text."""
     res = chunks[0]
     for i in range(1, len(chunks)):
-        ids = tokenizer(chunks[i], return_tensors="pt")["input_ids"][0][overlap:]
-        res += tokenizer.decode(ids)
+        ids = tokenizer(chunks[i], return_tensors="pt")["input_ids"][0][overlap:]  # type: ignore
+        res += tokenizer.decode(ids)  # type: ignore
     return res
 
 
@@ -36,23 +37,23 @@ def load_cache_summary(cache_path: str) -> list[str]:
         return json.load(f)
 
 
-def summarize_leaf(text: str, llm: pipeline) -> list[str]:
+def summarize_leaf(text: str, llm: Pipeline) -> list[str]:
     """Summarize the text into chunks."""
     prompt = Prompts["summarize_details"].format(content=text)
-    res = llm(prompt)[0]["generated_text"][len(prompt) :]
+    res: list[str] = llm(prompt)[0]["generated_text"][len(prompt) :]  # type: ignore
     return res
 
 
-def summarize_summary(text: str, llm: pipeline) -> list[str]:
+def summarize_summary(text: str, llm: Pipeline) -> list[str]:
     """Summarize the summary into chunks."""
     prompt = Prompts["summarize_summary"].format(summary=text)
-    res = llm(prompt)[0]["generated_text"][len(prompt) :]
+    res: list[str] = llm(prompt)[0]["generated_text"][len(prompt) :]  # type: ignore
     return res
 
 
 def build_tree(
     text_chunks: list[str],
-    llm: pipeline,
+    llm: Any,
     tokenizer: AutoTokenizer,
     overlap: int,
     merge_num: int,
@@ -77,7 +78,9 @@ def build_tree(
     # do summarize for the first level.
     summary_id_count = 0
     for i in range(0, len(text_chunks), merge_num):
-        merged_chunks = sequential_merge(text_chunks[i : i + merge_num], tokenizer, overlap)
+        merged_chunks = sequential_merge(
+            text_chunks[i : i + merge_num], tokenizer, overlap
+        )
         summary = summarize_leaf(merged_chunks, llm)
         cache[f"summary_0_{summary_id_count}"] = {
             "text": summary,
@@ -96,18 +99,24 @@ def build_tree(
         new_summary_id_count = 0
         for i in range(0, len(to_summarize), merge_num):
             # for summary, there is no overlap.
-            merged_chunks = sequential_merge(to_summarize[i : i + merge_num], tokenizer, 0)
+            merged_chunks = sequential_merge(
+                to_summarize[i : i + merge_num], tokenizer, 0
+            )
             # for summary, using different prompt.
             summary = summarize_summary(merged_chunks, llm)
             # key format: summary_{level}_{i}
             cache[f"summary_{level}_{new_summary_id_count}"] = {
                 "text": summary,
-                "children": [f"summary_{level - 1}_{j}" for j in range(i, i + merge_num)],
+                "children": [
+                    f"summary_{level - 1}_{j}" for j in range(i, i + merge_num)
+                ],
                 "parent": [],
             }
             new_summary_id_count += 1
             for j in range(i, min(i + merge_num, len(to_summarize))):
-                cache[f"summary_{level - 1}_{j}"]["parent"] = f"summary_{level}_{new_summary_id_count}"
+                cache[f"summary_{level - 1}_{j}"]["parent"] = (
+                    f"summary_{level}_{new_summary_id_count}"
+                )
         # update the to_summarize list.
         to_summarize = [f"summary_{level}_{i}" for i in range(new_summary_id_count)]
         level += 1
@@ -249,7 +258,7 @@ def visualize_summary_tree(
         max_text_len: Maximum number of characters to show per node in the
             textual tree view.
     """
-    
+
     if not tree:
         print("Summary tree is empty.")
         return
@@ -295,7 +304,6 @@ def visualize_summary_tree(
         G,
         pos,
         with_labels=False,
-        arrows=True,
         node_size=1500,
         node_color="#D8E6FF",
         edge_color="#888888",
@@ -320,8 +328,8 @@ def visualize_summary_tree(
 
 
 if __name__ == "__main__":
-    from src.baseline.llm import llm_mistral_medium
-    from src.baseline.tokenizer import tokenizer_mistral_7B
+    from src.pipelines.llm import llm_mistral_medium
+    from src.pipelines.tokenizer import tokenizer_mistral_7B
 
     llm = llm_mistral_medium()
     tokenizer = tokenizer_mistral_7B()
@@ -339,7 +347,10 @@ if __name__ == "__main__":
 
     nb_of_lines = 20
 
-    with open("src//baseline//E2graph_IndexerRetriever//test_chunks//bible_extract.txt", encoding="utf-8") as f:
+    with open(
+        "src//baseline//E2graph_IndexerRetriever//test_chunks//bible_extract.txt",
+        encoding="utf-8",
+    ) as f:
         lines = f.readlines()
 
     sample_text = []

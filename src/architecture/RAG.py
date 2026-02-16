@@ -1,10 +1,10 @@
 from datetime import datetime
 
-from src.models import RagDataset, RagDatasetAnswer, RagDatasetAnswers
-from src.models.document import SourceDocument
+from src.document_models import RagDataset, RagDatasetAnswer, RagDatasetAnswers
+from src.document_models.document import SourceDocument
 
 from .Chunking import Chunk, Chunker
-from .index_retrieve import IndexerRetriever
+from .IndexRetrieve import IndexerRetriever
 from .Inference import Inference
 from .QueryAugmenter import QueryAugmenter
 
@@ -189,10 +189,14 @@ class RAG:
         for question_id, question in dataset.questions.items():
             # Retrieve chunks for this question
             queries = self.augment_queries(question.question)
-            retrieved_chunks = self.retrieve_with_queries(queries, top_k=self.indexer_retriever.top_k)
+            retrieved_chunks = self.retrieve_with_queries(
+                queries, top_k=self.indexer_retriever.top_k
+            )
 
             # Get answer text
-            answer_text = self.inference.infer_from_chunks(question.question, retrieved_chunks)
+            answer_text = self.inference.infer_from_chunks(
+                question.question, retrieved_chunks
+            )
 
             # Convert chunks to labels (list of strings like "1.2", "1.3")
             retrieved_chunk_labels = []

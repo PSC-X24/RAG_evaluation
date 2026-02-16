@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 
-from src.models.document import Chunk, ChunkedDocument, SourceDocument
+from src.document_models.document import Chunk, ChunkedDocument, SourceDocument
 
 # Re-export Chunk for architecture layer compatibility
 __all__ = ["Chunker", "Chunk", "SourceDocument", "ChunkedDocument"]
@@ -27,6 +27,6 @@ class Chunker(ABC):
         pass
 
     @abstractmethod
-    def overlap() -> int:
+    def overlap(self) -> int:
         """Return the number of tokens to overlap between chunks."""
         pass
