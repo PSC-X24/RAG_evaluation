@@ -25,16 +25,16 @@ class InvertedIndex:
             if docid in self.index[word]:
                 return self.index[word][docid]
             else:
-                raise LookupError("%s not in document %s" % (str(word), str(docid)))
+                raise LookupError(f"{str(word)} not in document {str(docid)}")
         else:
-            raise LookupError("%s not in index" % str(word))
+            raise LookupError(f"{str(word)} not in index")
 
     # frequency of word in index, i.e. number of documents that contain word
     def get_index_frequency(self, word):
         if word in self.index:
             return len(self.index[word])
         else:
-            raise LookupError("%s not in index" % word)
+            raise LookupError(f"{word} not in index")
 
 
 class DocumentLengthTable:
@@ -51,7 +51,7 @@ class DocumentLengthTable:
         if docid in self.table:
             return self.table[docid]
         else:
-            raise LookupError("%s not found in table" % str(docid))
+            raise LookupError(f"{str(docid)} not found in table")
 
     def get_average_length(self):
         sum = 0

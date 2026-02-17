@@ -19,9 +19,7 @@ from src.classes import RateLimiter
 load_dotenv()
 api_key = os.getenv("MISTRAL_API_KEY")
 if not api_key:
-    raise ValueError(
-        "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
-    )
+    raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
 
 
 class MistralInference(Inference):

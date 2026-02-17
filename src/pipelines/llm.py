@@ -1,8 +1,17 @@
-from os import getenv
-from time import sleep, time
+from os import (
+    getenv,
+)
+from time import (
+    sleep,
+    time,
+)
 
-from dotenv import load_dotenv
-from mistralai import Mistral
+from dotenv import (
+    load_dotenv,
+)
+from mistralai import (
+    Mistral,
+)
 
 
 class MistralPipelineWrapper:
@@ -23,7 +32,8 @@ class MistralPipelineWrapper:
         self.last_query_time = time()
         try:
             response = self.client.chat.complete(
-                model=self.model, messages=[{"role": "user", "content": prompt}]
+                model=self.model,
+                messages=[{"role": "user", "content": prompt}],
             )
         except Exception as e:
             if retries_left > 0:
@@ -38,8 +48,6 @@ def llm_mistral_medium() -> MistralPipelineWrapper:
     load_dotenv()
     api_key = getenv("MISTRAL_API_KEY")
     if not api_key:
-        raise ValueError(
-            "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
-        )
+        raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
 
     return MistralPipelineWrapper(Mistral(api_key=api_key), "mistral-medium")

@@ -1,20 +1,20 @@
 from typing import Any
-from transformers import AutoTokenizer, Pipeline
-import networkx as nx
+
 import matplotlib.pyplot as plt
+import networkx as nx
+from transformers import AutoTokenizer, Pipeline
 
 from src.architecture.Chunking import Chunk
 from src.architecture.IndexRetrieve import Database, IndexerRetriever
-from src.pipelines.E2graphRAG.build_summary_tree import build_tree
+from src.pipelines.baselineChunker import BaselineChunker
+from src.pipelines.E2graphRAG.build_summary_tree import build_tree, visualize_summary_tree
 from src.pipelines.E2graphRAG.extract_graph import SpacyExtractor, extract_graph
 from src.pipelines.E2graphRAG.query import Retriever
-from src.pipelines.E2graphRAG.build_summary_tree import visualize_summary_tree
 from src.pipelines.llm import llm_mistral_medium
-from src.pipelines.tokenizer import tokenizer_mistral_7B
-from src.pipelines.baselineChunker import BaselineChunker
+from src.pipelines.tokenizer import tokenizer_mistral_7b
 
 
-class Summary_tree(Database):
+class SummaryTree(Database):
     """A summary tree database structure for storing and retrieving chunks."""
 
     tree: dict[str, dict] | None = None  # The summary tree structure, with
@@ -46,7 +46,7 @@ class Summary_tree(Database):
         raise NotImplementedError("Deserialization not implemented for Summary_tree.")
 
 
-class Entity_graph(Database):
+class EntityGraph(Database):
     """Graph with undirected weighted edge between any two entities that co-occur within the same sentence, where the edge weight reflects their sentence-level co-occurrence frequency."""
 
     graph: nx.Graph | None = None  # The entity graph structure.
@@ -61,9 +61,7 @@ class Entity_graph(Database):
         nlp=SpacyExtractor(),
         use_cache: bool = False,
     ):
-        (G, index, appearance_count), execution_time = extract_graph(
-            text=text_chunks, nlp=nlp, use_cache=use_cache
-        )
+        (G, index, appearance_count), execution_time = extract_graph(text=text_chunks, nlp=nlp, use_cache=use_cache)
         self.graph = G
         self.index = index
         self.appearance_count = appearance_count
@@ -77,12 +75,12 @@ class Entity_graph(Database):
         raise NotImplementedError("Deserialization not implemented for Entity_graph.")
 
 
-class E2Graph_database(Database):
+class E2GraphDatabase(Database):
     """Combine all the databases needed for E2graph IndexerRetriever."""
 
     def __init__(self, nlp=SpacyExtractor()):
-        self.summary_tree = Summary_tree()
-        self.entity_graph = Entity_graph()
+        self.summary_tree = SummaryTree()
+        self.entity_graph = EntityGraph()
         self.entity_to_leaf = {}
         self.leaf_to_entity = {}
         self.nlp = nlp
@@ -96,9 +94,7 @@ class E2Graph_database(Database):
         merge_num: int,
         use_cache=False,
     ):
-        self.summary_tree.build_summary_tree(
-            text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=use_cache
-        )
+        self.summary_tree.build_summary_tree(text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=use_cache)
         self.entity_graph.build_graph(text_chunks, nlp=self.nlp, use_cache=use_cache)
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
@@ -109,23 +105,20 @@ class E2Graph_database(Database):
 
     def deserialize(self, data: bytes):
         """Deserialize the database from a binary format."""
-        raise NotImplementedError(
-            "Deserialization not implemented for E2Graph_database."
-        )
+        raise NotImplementedError("Deserialization not implemented for E2Graph_database.")
 
 
-class E2_graph_IndexerRetriever(IndexerRetriever):
+class E2GraphIndexerRetriever(IndexerRetriever):
     """Abstract base class for indexing and retrieving data."""
 
-    def __init__(self, database: E2Graph_database = E2Graph_database()):
+    def __init__(self, database: E2GraphDatabase = E2GraphDatabase()):
         self.llm = llm_mistral_medium()
-        self.tokenizer = tokenizer_mistral_7B()
-        self.database: E2Graph_database = database
+        self.tokenizer = tokenizer_mistral_7b()
+        self.database: E2GraphDatabase = database
         self.retriever = None  # type: ignore
 
     def print_database(self):
         """Print the database."""
-
         nx.draw(self.database.entity_graph.graph, with_labels=True)  # type: ignore
         plt.show()
 
@@ -149,9 +142,7 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
             tokenizer=self.tokenizer,
         )
 
-    def index(
-        self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False
-    ):
+    def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
         """Add the input chunks into its own database.
 
         Args:
@@ -192,9 +183,7 @@ class E2_graph_IndexerRetriever(IndexerRetriever):
         if self.retriever is None:
             raise ValueError("Retriever not initialized. index() first.")
 
-        result = self.retriever.query(
-            query, debug=True, shortest_path_k=4, max_chunk_setting=top_k
-        )
+        result = self.retriever.query(query, debug=True, shortest_path_k=4, max_chunk_setting=top_k)
 
         if not isinstance(result, dict):
             raise ValueError("Retriever returned invalid result format.")
@@ -227,7 +216,7 @@ if __name__ == "__main__":
         page_span=None,
     )
 
-    database = E2Graph_database()
-    e2graph_indexer_retriever = E2_graph_IndexerRetriever(database)
+    database = E2GraphDatabase()
+    e2graph_indexer_retriever = E2GraphIndexerRetriever(database)
     e2graph_indexer_retriever.index(sample_text, overlap=baselineChunker.overlap())  # type: ignore
     e2graph_indexer_retriever.print_database()

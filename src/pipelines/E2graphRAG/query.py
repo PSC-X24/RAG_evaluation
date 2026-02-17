@@ -36,9 +36,7 @@ class Retriever:
 
         """
         self.cache_tree = cache_tree
-        self.collapse_tree, self.collapse_tree_ids = self._collapse_tree(
-            self.cache_tree
-        )
+        self.collapse_tree, self.collapse_tree_ids = self._collapse_tree(self.cache_tree)
         self.G = G
         self.index = index
         self.appearance_count = appearance_count
@@ -67,9 +65,7 @@ class Retriever:
     def update(self, cache_tree, G, index, appearance_count):
         """Update the retriever, from a document to another document."""
         self.cache_tree = cache_tree
-        self.collapse_tree, self.collapse_tree_ids = self._collapse_tree(
-            self.cache_tree
-        )
+        self.collapse_tree, self.collapse_tree_ids = self._collapse_tree(self.cache_tree)
         self.G = G
         self.index = index
         self.appearance_count = appearance_count
@@ -107,11 +103,7 @@ class Retriever:
         while front or back:
             if front:
                 front_int_chunk_id = front_int_chunk_id - 1
-                if (
-                    front_int_chunk_id < 0
-                    or set(self.inverse_index.get(front_int_chunk_id, [])) & keys
-                    != keys
-                ):
+                if front_int_chunk_id < 0 or set(self.inverse_index.get(front_int_chunk_id, [])) & keys != keys:
                     front = False
                 str_chunk_id = f"leaf_{front_int_chunk_id}"
                 append = True
@@ -255,9 +247,7 @@ class Retriever:
                 res_str.append(Chunk(content=str_of_list, metadata={"entity_key": key}))
         return res_str
 
-    def local_retrieval(
-        self, entities: list[str], shortest_path_k: int = 4
-    ) -> dict[str, list[str]]:
+    def local_retrieval(self, entities: list[str], shortest_path_k: int = 4) -> dict[str, list[str]]:
         # initialize by shortest path
         shortest_path = self.graph_filter(entities, shortest_path_k)
         # it returns the list of pairs existing shortest path shorter than k.
@@ -270,15 +260,11 @@ class Retriever:
 
     def dense_retrieval(self, query, k):
         # using dense retrieval to get the chunks.
-        query_embed = self.embedder.encode(query).reshape(
-            1, -1
-        )  # need (1, -1) for faiss.
+        query_embed = self.embedder.encode(query).reshape(1, -1)  # need (1, -1) for faiss.
         _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=k)  # type: ignore
         # the normal faiss index return the (1, k) shape. squeeze it to (k,).
         condidate_chunks_indexs = condidate_chunks_indexs[0]
-        condidate_chunk_ids = [
-            self.collapse_tree_ids[i] for i in condidate_chunks_indexs
-        ]
+        condidate_chunk_ids = [self.collapse_tree_ids[i] for i in condidate_chunks_indexs]
         res = {"": condidate_chunk_ids}
         return res
 
@@ -302,9 +288,7 @@ class Retriever:
             for chunk_id in value:
                 key_count = len(key.split("_"))
                 set_key = set(key.split("_"))
-                neighbor_nodes_count = len(
-                    self._detect_neighbor_nodes(keys=set_key, chunk_id=chunk_id)
-                )
+                neighbor_nodes_count = len(self._detect_neighbor_nodes(keys=set_key, chunk_id=chunk_id))
                 entity_count = 0
                 for key_entity in key.split("_"):
                     entity_count += self.appearance_count[chunk_id].get(key_entity, 0)  # type: ignore
@@ -388,9 +372,7 @@ class Retriever:
             return {"": candidate_chunk_ids[:top_k]}
 
         argsorted_chunk_ids = np.argsort(chunk_count)[::-1]
-        filtered_chunk_ids = [
-            candidate_chunk_ids[i] for i in argsorted_chunk_ids if chunk_count[i] > 0
-        ]
+        filtered_chunk_ids = [candidate_chunk_ids[i] for i in argsorted_chunk_ids if chunk_count[i] > 0]
 
         if len(filtered_chunk_ids) > top_k:
             filtered_chunk_ids = filtered_chunk_ids[:top_k]
@@ -446,18 +428,12 @@ class Retriever:
         # if the chunk count is 0, occurrence ranking.
         if chunk_count == 0:
             if kwargs.get("debug", True):
-                print(
-                    "No chunks retrieved from local retrieval, using occurrence ranking."
-                )
+                print("No chunks retrieved from local retrieval, using occurrence ranking.")
             query_embed = self.embedder.encode(query).reshape(1, -1)
             # retrieve the top 2 k chunks.
-            _, condidate_chunks_indexs = self.faiss_index.search(
-                query_embed, k=kwargs.get("max_chunk_setting", 25) * 2
-            )  # type: ignore
+            _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=kwargs.get("max_chunk_setting", 25) * 2)  # type: ignore
             condidate_chunks_indexs = condidate_chunks_indexs[0]
-            condidate_chunk_ids = [
-                self.collapse_tree_ids[i] for i in condidate_chunks_indexs
-            ]
+            condidate_chunk_ids = [self.collapse_tree_ids[i] for i in condidate_chunks_indexs]
             filtered_chunk_ids = self.occurrence_ranking(
                 condidate_chunk_ids, entities, kwargs.get("max_chunk_setting", 25)
             )
@@ -479,9 +455,7 @@ class Retriever:
             return result
 
         if kwargs.get("debug", True):
-            print(
-                f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}"
-            )
+            print(f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}")
 
         while chunk_count > kwargs.get("max_chunk_setting", 25):
             prev_local_res = {
@@ -519,9 +493,7 @@ class Retriever:
             return result
         # the previous local result is not empty, so we can use it as candidate chunks.
         candidate_chunks = prev_local_res
-        res_ids = self.entityaware_filter(
-            candidate_chunks, entities, kwargs.get("max_chunk_setting", 25)
-        )
+        res_ids = self.entityaware_filter(candidate_chunks, entities, kwargs.get("max_chunk_setting", 25))
         chunk_count = self._count_chunks(res_ids)
         res_str: list[Chunk] = self.format_res(res_ids)
         result = {"chunks": res_str}

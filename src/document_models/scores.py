@@ -32,7 +32,9 @@ class ValidationScores(BaseModel):
     chunk_relevance: int
     answer_accuracy: int
     rationale: str  # generated rationale for the given scores
-    reviewed_by_human: bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    reviewed_by_human: (
+        bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    )
 
     def to_json(self) -> dict[str, Any]:
         """Convert to JSON-serializable dictionary."""

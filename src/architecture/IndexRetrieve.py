@@ -34,6 +34,7 @@ class IndexerRetriever(ABC):
         Args:
             chunks: The input chunks to be indexed.
             overlap: The overlap between chunks in characters.
+
         """
         pass
 

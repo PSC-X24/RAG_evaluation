@@ -1,13 +1,14 @@
-from src.pipelines.BM25.query import QueryProcessor
-import operator
 import json
+import operator
+
+from src.pipelines.BM25.query import QueryProcessor
 
 
 def test_bm25():
-    with open("src/datasets/queries.json", "r", encoding="utf-8") as f:
+    with open("src/datasets/queries.json", encoding="utf-8") as f:
         queries = json.load(f)
 
-    with open("src/datasets/corpus.json", "r", encoding="utf-8") as f:
+    with open("src/datasets/corpus.json", encoding="utf-8") as f:
         corpus = json.load(f)
 
     proc = QueryProcessor(queries, corpus)

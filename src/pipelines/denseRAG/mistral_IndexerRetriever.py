@@ -73,22 +73,16 @@ class MistralIndexerRetriever(IndexerRetriever):
             raise ValueError("Received empty embedding from Mistral API.")
         return resp.data[0].embedding
 
-    def get_text_embeddings_batch(
-        self, inputs: list[str], batch_size: int | None = None
-    ) -> list[list[float]]:
+    def get_text_embeddings_batch(self, inputs: list[str], batch_size: int | None = None) -> list[list[float]]:
         if batch_size is None:
             batch_size = self.embedding_batch_size
         all_embeddings: list[list[float]] = []
         for i in range(0, len(inputs), batch_size):
             batch = inputs[i : i + batch_size]
             try:
-                resp = self.client.embeddings.create(
-                    model="mistral-embed", inputs=batch
-                )
+                resp = self.client.embeddings.create(model="mistral-embed", inputs=batch)
                 if any(d.embedding is None for d in resp.data):
-                    raise ValueError(
-                        "Received at least an empty embedding in batch from Mistral API."
-                    )
+                    raise ValueError("Received at least an empty embedding in batch from Mistral API.")
                 all_embeddings.extend([d.embedding for d in resp.data])  # type: ignore
             except Exception:
                 all_embeddings.extend([[0.0] * 1024] * len(batch))
@@ -100,15 +94,11 @@ class MistralIndexerRetriever(IndexerRetriever):
             raise ValueError("No chunks provided to index.")
 
         # Filter out chunks with empty content
-        valid_chunks = [
-            c for c in chunks if c.get_content() and c.get_content().strip()
-        ]
+        valid_chunks = [c for c in chunks if c.get_content() and c.get_content().strip()]
         if not valid_chunks:
             raise ValueError("No chunks with valid content to index.")
 
-        embeddings = self.get_text_embeddings_batch(
-            [c.get_content() for c in valid_chunks]
-        )
+        embeddings = self.get_text_embeddings_batch([c.get_content() for c in valid_chunks])
         arr = np.array(embeddings).astype("float32")
         d = arr.shape[1]
         if self.database.index is None:
@@ -118,10 +108,7 @@ class MistralIndexerRetriever(IndexerRetriever):
         self._stored_chunks.extend(valid_chunks)
         # For potential serialization
         self.database._serialized_chunks.extend(
-            [
-                {"content": c.get_content(), "metadata": getattr(c, "metadata", {})}
-                for c in valid_chunks
-            ]
+            [{"content": c.get_content(), "metadata": getattr(c, "metadata", {})} for c in valid_chunks]
         )
 
     # Retrieval ----------------------------------------------------------

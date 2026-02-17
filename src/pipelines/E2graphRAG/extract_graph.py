@@ -47,9 +47,7 @@ class Extractor:
 
     def naive_extract_graph(self, text: str):
         """Extract the entities and nouns (as the nodes of the graph) and their cooccurrence relations (as the edges of the graph) from the text."""
-        raise NotImplementedError(
-            "Subclass must implement the naive_extract_graph method."
-        )
+        raise NotImplementedError("Subclass must implement the naive_extract_graph method.")
 
 
 class SpacyExtractor(Extractor):
@@ -103,9 +101,7 @@ class SpacyExtractor(Extractor):
                             appearance_count[name] = appearance_count.get(name, 0) + 1
                     else:
                         sentence_terms.append(ent.text)
-                        appearance_count[ent.text] = (
-                            appearance_count.get(ent.text, 0) + 1
-                        )
+                        appearance_count[ent.text] = appearance_count.get(ent.text, 0) + 1
 
                 # process the organization or country.
                 elif ent.label_ in ["ORG", "GPE"]:
@@ -119,19 +115,13 @@ class SpacyExtractor(Extractor):
                     continue
                 if token.pos_ == "NOUN" and token.lemma_.strip():
                     sentence_terms.append(token.lemma_.lower())
-                    appearance_count[token.lemma_.lower()] = (
-                        appearance_count.get(token.lemma_.lower(), 0) + 1
-                    )
+                    appearance_count[token.lemma_.lower()] = appearance_count.get(token.lemma_.lower(), 0) + 1
                 elif token.pos_ == "PROPN" and token.text.strip():
                     sentence_terms.append(token.lemma_.lower())
-                    appearance_count[token.lemma_.lower()] = (
-                        appearance_count.get(token.lemma_.lower(), 0) + 1
-                    )
+                    appearance_count[token.lemma_.lower()] = appearance_count.get(token.lemma_.lower(), 0) + 1
                 elif token.pos_ == "PROPN" and token.text.strip():
                     sentence_terms.append(token.text)
-                    appearance_count[token.text] = (
-                        appearance_count.get(token.text, 0) + 1
-                    )
+                    appearance_count[token.text] = appearance_count.get(token.text, 0) + 1
 
             all_nouns.update(sentence_terms)
 
@@ -179,9 +169,7 @@ class BERTExtractor(Extractor):
 
         """
         if language != "en":
-            logger.warning(
-                "The current BERT models are primarily for English. Performance may vary."
-            )
+            logger.warning("The current BERT models are primarily for English. Performance may vary.")
 
         try:
             # NER pipeline
@@ -236,9 +224,7 @@ class BERTExtractor(Extractor):
             end = start + max_length
             sub_chunk_ids = input_ids[start:end]
             # 将切分后的token ids解码回文本
-            sub_chunk_text = self.tokenizer.decode(
-                sub_chunk_ids, skip_special_tokens=True
-            )
+            sub_chunk_text = self.tokenizer.decode(sub_chunk_ids, skip_special_tokens=True)
             sub_chunks.append(sub_chunk_text)
             if end >= len(input_ids):
                 break
@@ -306,9 +292,7 @@ def load_cache(method_name: str):
     """Load the cached graph, index, and appearance count from files."""
     graph_file_path = os.path.join(cache_folder, f"graph_{method_name}.json")
     index_file_path = os.path.join(cache_folder, f"index_{method_name}.json")
-    appearance_count_file_path = os.path.join(
-        cache_folder, f"appearance_count_{method_name}.json"
-    )
+    appearance_count_file_path = os.path.join(cache_folder, f"appearance_count_{method_name}.json")
     edges = json.load(open(graph_file_path))
     index = json.load(open(index_file_path))
     appearance_count = json.load(open(appearance_count_file_path))
@@ -341,9 +325,7 @@ def extract_graph(text: list[str], nlp: Extractor, use_cache=True):
         use_cache
         and os.path.exists(os.path.join(cache_folder, f"graph_{nlp.method}.json"))
         and os.path.exists(os.path.join(cache_folder, f"index_{nlp.method}.json"))
-        and os.path.exists(
-            os.path.join(cache_folder, f"appearance_count_{nlp.method}.json")
-        )
+        and os.path.exists(os.path.join(cache_folder, f"appearance_count_{nlp.method}.json"))
     ):
         method_name = nlp.method
         return (
@@ -353,9 +335,7 @@ def extract_graph(text: list[str], nlp: Extractor, use_cache=True):
     else:
         graph_file_path = os.path.join(cache_folder, f"graph_{nlp.method}.json")
         index_file_path = os.path.join(cache_folder, f"index_{nlp.method}.json")
-        appearance_count_file_path = os.path.join(
-            cache_folder, f"appearance_count_{nlp.method}.json"
-        )
+        appearance_count_file_path = os.path.join(cache_folder, f"appearance_count_{nlp.method}.json")
         edges = []
         index = {}
         appearance_count = {}

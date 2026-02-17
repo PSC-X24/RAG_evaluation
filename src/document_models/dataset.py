@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-
 from typing import Any
+
 from pydantic import BaseModel
 
 from .question_answer import RagAnswer, RagQuestion
@@ -17,9 +17,7 @@ class RagDatasetQuestion(RagQuestion):
     context: str  # context that was used to generate the question
     question: str  # question generated from context
     answer: str  # expected answer to the question based on the context
-    relevant_chunks: list[
-        str
-    ]  # list of the relevant chunks expected to be retrieved for that question.
+    relevant_chunks: list[str]  # list of the relevant chunks expected to be retrieved for that question.
     validation_scores: ValidationScores
 
     def to_json(self) -> dict[str, object]:
@@ -56,9 +54,7 @@ class RagDatasetAnswer(RagAnswer):
     question_id: str  # the id of the question that was asked
     answer: str  # answer to the question_id from dataset
     retrieved_chunks: list[str]  # the chunks retrieved from a RAG
-    relevant_chunks: list[
-        str
-    ] = []  # expected relevant chunks for this question (from dataset)
+    relevant_chunks: list[str] = []  # expected relevant chunks for this question (from dataset)
 
     def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
@@ -110,10 +106,7 @@ class RagDatasetAnswers(BaseModel):
         return cls(
             dataset_name=data["dataset_name"],
             timestamp=data["timestamp"],
-            answers={
-                qid: RagDatasetAnswer.from_json(answer_data)
-                for qid, answer_data in data["answers"].items()
-            },
+            answers={qid: RagDatasetAnswer.from_json(answer_data) for qid, answer_data in data["answers"].items()},
         )
 
 
@@ -134,8 +127,7 @@ class RagDatasetResults(BaseModel):
             "creation_date": self.creation_date,
             "last_update": self.last_update,
             "datasets": {
-                dataset_name: dataset_answers.to_json()
-                for dataset_name, dataset_answers in self.datasets.items()
+                dataset_name: dataset_answers.to_json() for dataset_name, dataset_answers in self.datasets.items()
             },
         }
 
@@ -175,7 +167,9 @@ class RagDataset(BaseModel):
     description: str  # description of the dataset
     creation_date: str  # date that the dataset was created
     created_by: str  # AI or Human
-    reviewed_by_human: bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    reviewed_by_human: (
+        bool  # should be true if created by humans, and false otherwise unless humans verified every question
+    )
     total_questions: int  # number of questions present in the dataset
     questions: dict[str, RagDatasetQuestion]  # the questions in the dataset
     lang: str = "en"  # language of the dataset
@@ -195,9 +189,7 @@ class RagDataset(BaseModel):
         idx = random.sample(list(self.questions.keys()), k=k)
         return [self.questions[qid] for qid in idx]
 
-    def get_question(
-        self, question_id: str, default: RagDatasetQuestion | None = None
-    ) -> RagDatasetQuestion | None:
+    def get_question(self, question_id: str, default: RagDatasetQuestion | None = None) -> RagDatasetQuestion | None:
         """Retrieve a question by its ID using the .get() method.
 
         Args:
@@ -221,9 +213,7 @@ class RagDataset(BaseModel):
             "reviewed_by_human": self.reviewed_by_human,
             "total_questions": self.total_questions,
             "lang": self.lang,
-            "questions": {
-                qid: question.to_json() for qid, question in self.questions.items()
-            },
+            "questions": {qid: question.to_json() for qid, question in self.questions.items()},
         }
 
     @classmethod
@@ -239,7 +229,6 @@ class RagDataset(BaseModel):
             total_questions=data["total_questions"],
             lang=data.get("lang", "en"),
             questions={
-                qid: RagDatasetQuestion.from_json(question_data)
-                for qid, question_data in data["questions"].items()
+                qid: RagDatasetQuestion.from_json(question_data) for qid, question_data in data["questions"].items()
             },
         )

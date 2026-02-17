@@ -12,9 +12,7 @@ class MistralEmbedder:
         load_dotenv()
         resolved_key = api_key or os.getenv("MISTRAL_API_KEY")
         if not resolved_key:
-            raise ValueError(
-                "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
-            )
+            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
         self.client = Mistral(api_key=resolved_key)
         self.model = model
 
@@ -32,9 +30,7 @@ class MistralEmbedder:
         """
         if isinstance(texts, str):
             return np.array(self.embed(texts), dtype=np.float32)
-        return np.array(
-            self.embed_batch(list(texts), batch_size=batch_size), dtype=np.float32
-        )
+        return np.array(self.embed_batch(list(texts), batch_size=batch_size), dtype=np.float32)
 
     def embed_batch(self, texts: list[str], batch_size: int = 16) -> list[list[float]]:
         """Embed a list of strings in a single request."""
@@ -46,9 +42,7 @@ class MistralEmbedder:
             batch = texts[i : i + batch_size]
             resp = self.client.embeddings.create(model=self.model, inputs=batch)
             if any(d.embedding is None for d in resp.data):
-                raise ValueError(
-                    "Received at least an empty embedding in batch from Mistral API."
-                )
+                raise ValueError("Received at least an empty embedding in batch from Mistral API.")
             all_embeddings.extend([item.embedding for item in resp.data])  # type: ignore
         return all_embeddings
 

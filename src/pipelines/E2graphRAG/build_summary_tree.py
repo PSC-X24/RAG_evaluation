@@ -2,11 +2,11 @@ import json
 import os
 import time
 from textwrap import shorten
+from typing import Any
 
 import matplotlib.pyplot as plt  # type: ignore[import-untyped]
 import networkx as nx  # type: ignore[import-untyped]
 from transformers import AutoTokenizer, Pipeline
-from typing import Any
 
 from src.pipelines.E2graphRAG import cache_folder
 from src.pipelines.E2graphRAG.prompt_dict import Prompts
@@ -78,9 +78,7 @@ def build_tree(
     # do summarize for the first level.
     summary_id_count = 0
     for i in range(0, len(text_chunks), merge_num):
-        merged_chunks = sequential_merge(
-            text_chunks[i : i + merge_num], tokenizer, overlap
-        )
+        merged_chunks = sequential_merge(text_chunks[i : i + merge_num], tokenizer, overlap)
         summary = summarize_leaf(merged_chunks, llm)
         cache[f"summary_0_{summary_id_count}"] = {
             "text": summary,
@@ -99,24 +97,18 @@ def build_tree(
         new_summary_id_count = 0
         for i in range(0, len(to_summarize), merge_num):
             # for summary, there is no overlap.
-            merged_chunks = sequential_merge(
-                to_summarize[i : i + merge_num], tokenizer, 0
-            )
+            merged_chunks = sequential_merge(to_summarize[i : i + merge_num], tokenizer, 0)
             # for summary, using different prompt.
             summary = summarize_summary(merged_chunks, llm)
             # key format: summary_{level}_{i}
             cache[f"summary_{level}_{new_summary_id_count}"] = {
                 "text": summary,
-                "children": [
-                    f"summary_{level - 1}_{j}" for j in range(i, i + merge_num)
-                ],
+                "children": [f"summary_{level - 1}_{j}" for j in range(i, i + merge_num)],
                 "parent": [],
             }
             new_summary_id_count += 1
             for j in range(i, min(i + merge_num, len(to_summarize))):
-                cache[f"summary_{level - 1}_{j}"]["parent"] = (
-                    f"summary_{level}_{new_summary_id_count}"
-                )
+                cache[f"summary_{level - 1}_{j}"]["parent"] = f"summary_{level}_{new_summary_id_count}"
         # update the to_summarize list.
         to_summarize = [f"summary_{level}_{i}" for i in range(new_summary_id_count)]
         level += 1
@@ -257,8 +249,8 @@ def visualize_summary_tree(
         show_graph: If True, display a matplotlib figure with the tree.
         max_text_len: Maximum number of characters to show per node in the
             textual tree view.
-    """
 
+    """
     if not tree:
         print("Summary tree is empty.")
         return
@@ -329,10 +321,10 @@ def visualize_summary_tree(
 
 if __name__ == "__main__":
     from src.pipelines.llm import llm_mistral_medium
-    from src.pipelines.tokenizer import tokenizer_mistral_7B
+    from src.pipelines.tokenizer import tokenizer_mistral_7b
 
     llm = llm_mistral_medium()
-    tokenizer = tokenizer_mistral_7B()
+    tokenizer = tokenizer_mistral_7b()
 
     # sample_text = [
     #     "John Doe, a software engineer at Google, visited New York last week. ",

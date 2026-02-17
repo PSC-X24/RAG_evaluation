@@ -19,9 +19,7 @@ from src.classes import RateLimiter
 load_dotenv()
 api_key = os.getenv("MISTRAL_API_KEY")
 if not api_key:
-    raise ValueError(
-        "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
-    )
+    raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
 
 
 class HyDE(QueryAugmenter):
@@ -52,9 +50,7 @@ class HyDE(QueryAugmenter):
 
         """
         if not api_key:
-            raise ValueError(
-                "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
-            )
+            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
         self.client = Mistral(api_key=api_key)
         self.model = model
         self.max_retries = max_retries
@@ -103,9 +99,7 @@ class HyDE(QueryAugmenter):
                     time.sleep(backoff_seconds)
                     continue
                 # Log error but don't crash
-                print(
-                    f"HyDE generation error (attempt {attempt}/{self.max_retries}): {e}"
-                )
+                print(f"HyDE generation error (attempt {attempt}/{self.max_retries}): {e}")
                 if attempt == self.max_retries:
                     return ""
         return ""

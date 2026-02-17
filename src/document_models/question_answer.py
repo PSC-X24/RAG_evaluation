@@ -1,7 +1,8 @@
 from dataclasses import asdict
+from typing import Any
 
 from pydantic import BaseModel
-from typing import Any
+
 from .scores import Scores
 
 
@@ -9,12 +10,8 @@ class RagAnswer(BaseModel):
     """Elementary RAG answer to a question."""
 
     answer: str  # raw answer
-    retrieved_chunks: list[
-        str
-    ]  # chunks retrieved by a RAG pipeline for a given question
-    k: int | None = (
-        None  # number of chunks that were supposed to be retrieved (top_k parameter)
-    )
+    retrieved_chunks: list[str]  # chunks retrieved by a RAG pipeline for a given question
+    k: int | None = None  # number of chunks that were supposed to be retrieved (top_k parameter)
     scores: Scores | None = None  # retrieval metrics scores
 
     def __str__(self) -> str:
@@ -23,9 +20,7 @@ class RagAnswer(BaseModel):
         return out
 
     def __repr__(self) -> str:
-        return (
-            f"RagAnswer(answer={self.answer}, retrieved_chunks={self.retrieved_chunks})"
-        )
+        return f"RagAnswer(answer={self.answer}, retrieved_chunks={self.retrieved_chunks})"
 
     def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""

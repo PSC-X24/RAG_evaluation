@@ -1,5 +1,5 @@
 from src.pipelines.BM25.invdx import build_data_structures
-from src.pipelines.BM25.rank import score_BM25
+from src.pipelines.BM25.rank import score_bm25
 
 
 class QueryProcessor:
@@ -22,7 +22,7 @@ class QueryProcessor:
                     docid,
                     freq,
                 ) in doc_dict.items():  # for each document and its word frequency
-                    score = score_BM25(
+                    score = score_bm25(
                         n=len(doc_dict),
                         f=freq,
                         qf=1,
@@ -31,9 +31,7 @@ class QueryProcessor:
                         dl=self.dlt.get_length(docid),
                         avdl=self.dlt.get_average_length(),
                     )  # calculate score
-                    if (
-                        docid in query_result
-                    ):  # this document has already been scored once
+                    if docid in query_result:  # this document has already been scored once
                         query_result[docid] += score
                     else:
                         query_result[docid] = score
