@@ -1,3 +1,120 @@
+"""
+query -- E2graphRAG Retrieval Component
+
+Given a user query, extracts entities from it and retrieves the most relevant
+text chunks by combining graph-based search (entity co-occurrence graph) with
+vector-based search (FAISS over the summary tree).  The result is a list of
+Chunk objects ready to be injected into an LLM prompt.
+
+Retriever class -- initialised once per document with:
+    cache_tree:       dict   -- the summary tree (from build_summary_tree)
+    G:                nx.Graph -- the entity co-occurrence graph (from extract_graph)
+    index:            dict[str, list[str]] -- entity -> leaf ids  (from extract_graph)
+    appearance_count: dict   -- term frequencies (from extract_graph)
+    nlp:              Extractor -- same extractor used at indexing time
+    tokenizer:        AutoTokenizer
+
+Methods (input -> output):
+
+    -- Initialisation helpers --
+
+    get_inverse_index() -> dict[str, list[str]]
+        Inverts self.index.  Input: nothing (uses self.index).
+        Output: chunk_id -> list of entities present in that chunk.
+
+    _collapse_tree(cache_tree) -> (list[str], list[str])
+        Flattens every node of the tree (leaves + summaries) into two
+        parallel lists: one of texts, one of node ids.
+        Used to build the FAISS index over the whole tree.
+
+    _build_faiss_index() -> faiss.IndexFlatIP
+        Encodes every text in the collapsed tree with mistral_embedder,
+        adds them to a FAISS inner-product index.  Returns the index.
+
+    -- Core retrieval strategies --
+
+    graph_filter(entities: list[str], k: int) -> list[tuple[str, str]]
+        For every pair of query entities, checks if a path of length <= k
+        exists in the graph G.
+        Input:  list of entity strings + max hop count.
+        Output: list of (entityA, entityB) pairs that are connected.
+
+    index_mapping(entities: list) -> dict[str, list[str]]
+        Looks up entities (strings or tuples of strings) in self.index
+        to find which leaf chunks mention them.
+        Input:  list of str or tuple[str, ...].
+        Output: dict mapping entity_key -> list of chunk ids.
+                For tuples, the chunk ids are the intersection across
+                all members of the tuple.
+
+    local_retrieval(entities, shortest_path_k=4) -> dict[str, list[str]]
+        The graph-based strategy.  Calls graph_filter to keep only entity
+        pairs within k hops, then index_mapping to get their chunks, then
+        merge_keys to deduplicate.
+        Input:  list of entity strings + max path length.
+        Output: dict[entity_key -> list of chunk ids].
+
+    dense_retrieval(query: str, k: int) -> dict[str, list[str]]
+        The vector-based strategy.  Encodes the query, searches FAISS for
+        the top-k most similar nodes in the collapsed tree.
+        Input:  raw query string + number of results.
+        Output: {"" -> list of chunk/summary ids}.
+
+    -- Post-processing --
+
+    merge_keys(neighbor_nodes: dict[str, list[str]]) -> dict[str, list[str]]
+        If the same chunk appears under different entity keys, fuses those
+        keys into one combined key (sorted, joined by "_").
+        Input / Output: same format, but deduplicated.
+
+    detect_contiguous_chunks(chunk_ids: list[str]) -> list[list[str]]
+        Groups leaf ids into runs of consecutive ids.
+        Input:  ["leaf_3", "leaf_5", "leaf_6", "leaf_7"].
+        Output: [["leaf_3"], ["leaf_5", "leaf_6", "leaf_7"]].
+
+    get_contiguous_chunks(leaf_nodes: list[str]) -> str
+        Fetches the text of each leaf and merges them with sequential_merge
+        (respecting overlap).  Returns one continuous string.
+
+    format_res(res: dict[str, list[str]]) -> list[Chunk]
+        Converts the internal dict representation into a list of Chunk
+        objects (content + metadata).  Calls detect_contiguous_chunks and
+        get_contiguous_chunks internally.
+
+    -- Filtering / ranking --
+
+    entityaware_filter(candidate_chunks, entities, top_k) -> dict[str, list[str]]
+        Scores each candidate chunk by: (1) number of distinct entities it
+        covers, (2) how many contiguous neighbor chunks share those entities,
+        (3) total appearance count of those entities.  Keeps the top_k.
+
+    occurrence_ranking(candidate_chunk_ids, entities, top_k) -> dict[str, list[str]]
+        Simpler fallback ranker.  For each candidate, sums the appearance
+        counts of the query entities inside it (recursing into children for
+        summary nodes).  Keeps the top_k with nonzero counts.
+
+    -- Main entry point --
+
+    query(query: str, **kwargs) -> dict
+        Full retrieval pipeline.
+        Input:  raw query string.
+        Output: dict with at least {"chunks": list[Chunk]}.
+                In debug mode also contains entities, chunk_ids,
+                retrieval_type, chunk_counts_history, etc.
+
+        Internal flow:
+        1. Extract entities from the query using nlp.naive_extract_graph.
+        2. If no entities found -> pure dense_retrieval ("Global Search").
+        3. Otherwise, try local_retrieval (graph shortest paths).
+           a. If local_retrieval returns 0 chunks -> fallback to
+              dense_retrieval + occurrence_ranking ("Occurrence Rerank").
+           b. If too many chunks -> shrink shortest_path_k in a loop.
+              - If shrinking reaches 0 chunks -> entityaware_filter on the
+                last non-empty result ("EntityAware Filter").
+              - Otherwise return the local result ("Local").
+        4. Chunks are formatted into Chunk objects via format_res.
+"""
+
 from collections import defaultdict
 
 import faiss
@@ -164,7 +281,7 @@ class Retriever:
 
         return chunk_ids
 
-    def graph_filter(self, entities: list[str], k) -> list[str]:
+    def graph_filter(self, entities: list[str], k) -> list[tuple[str, str]]:
         # get the shortest path between the entities.
         shortest_path_pairs = []
         for i in range(len(entities)):

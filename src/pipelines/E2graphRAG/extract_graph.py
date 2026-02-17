@@ -1,3 +1,58 @@
+"""
+extract_graph -- E2graphRAG Indexing Component
+
+Builds a weighted co-occurrence graph over all entities/nouns found in the
+text chunks.  Two terms that appear in the same sentence produce an edge;
+the edge weight counts how often they co-occur.
+
+Classes (input -> output):
+
+    Extractor (abstract)
+        Base class.  Subclasses must implement:
+            load_model(language) -> nlp model
+            naive_extract_graph(text: str) -> dict with keys:
+                "nouns":            list[str]           -- every entity/noun found
+                "cooccurrence":     dict[(str,str), int] -- sentence-level pair counts
+                "double_nouns":     dict[str, list[str]] -- multi-word name mappings
+                "appearance_count": dict[str, int]       -- per-term frequency
+
+    SpacyExtractor(language="en")
+        Uses spacy (en_core_web_lg).  Extracts PERSON, ORG, GPE entities
+        plus all NOUN/PROPN tokens.  Builds co-occurrence pairs within
+        each sentence.
+
+    BERTExtractor(language, ner_model_name, pos_model_name)
+        Uses two HuggingFace pipelines (NER + POS).  Splits text into
+        sub-chunks of 480 tokens (sliding window, overlap 50) to stay
+        within BERT's 512-token limit, then aggregates.
+
+Functions (input -> output):
+
+    build_graph(triplets: list[[str, str, int]]) -> nx.Graph
+        Takes a flat list of [node1, node2, weight] triplets, merges
+        duplicate edges by summing weights, returns a networkx Graph.
+
+    extract_graph(text: list[str], nlp: Extractor, use_cache) -> ((G, index, appearance_count), time)
+        Main entry point.
+        Input:  list of text chunks + an Extractor instance.
+        Output: a tuple of
+            G:                nx.Graph            -- the co-occurrence graph
+            index:            dict[str, list[str]] -- entity -> list of leaf ids
+                              e.g. {"Apple": ["leaf_10", "leaf_45"]}
+            appearance_count: dict[str, int]       -- global term frequencies
+                              (also contains per-leaf dicts keyed "leaf_i")
+        and the wall-clock extraction time (float, or -1 if loaded from cache).
+        Saves graph edges, index, and appearance_count as JSON files.
+
+Data path during indexing:
+    1. For each chunk i, call nlp.naive_extract_graph(chunk).
+    2. Collect all nouns into the index: noun -> append "leaf_i".
+    3. Collect all co-occurrence pairs into a global edge list.
+    4. Aggregate appearance counts both per-leaf and globally.
+    5. build_graph() merges duplicate edges and returns the final nx.Graph.
+    6. Everything is saved to cache_folder/ as JSON.
+"""
+
 import json
 import logging
 import os
@@ -65,7 +120,7 @@ class SpacyExtractor(Extractor):
             nlp = spacy.load("en_core_web_lg")
         except:
             logger.info("Downloading spacy model...")
-            spacy.cli.download("en_core_web_lg")
+            spacy.cli.download("en_core_web_lg")  # type: ignore
             nlp = spacy.load("en_core_web_lg")
 
         return nlp

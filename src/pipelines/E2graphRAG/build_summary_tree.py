@@ -1,3 +1,53 @@
+"""
+build_summary_tree -- E2graphRAG Indexing Component
+
+Builds a hierarchical tree of summaries from raw text chunks (bottom-up).
+Leaves hold the original text; each higher level holds LLM-generated summaries
+of the level below.  This gives the retriever access to both fine-grained
+details and broad, aggregated context.
+
+Functions (input -> output):
+
+    sequential_merge(chunks, tokenizer, overlap) -> str
+        Takes a list of text chunks, drops the first 'overlap' tokens from
+        every chunk after the first, and concatenates them into one string.
+        Used to glue chunks together before sending them to the LLM.
+
+    summarize_leaf(text, llm) -> str
+        Sends raw (leaf-level) text to the LLM with a "summarize details"
+        prompt.  Returns the generated summary string.
+
+    summarize_summary(text, llm) -> str
+        Same idea, but the input is already a summary from a lower level.
+        Uses a different prompt ("summarize summary") to produce a more
+        abstract, higher-level summary.
+
+    build_tree(text_chunks, llm, tokenizer, overlap, merge_num,
+               recycle_cache) -> (cache_dict, build_time)
+        Main entry point.
+        Input:  list[str] of text chunks + LLM pipeline + tokenizer.
+        Output: a dict (the tree) mapping node ids to
+                {"text": str, "children": list | None, "parent": str | None}
+                and the wall-clock build time (float, or -1 if loaded from cache).
+        Saves the tree to cache_folder/tree.json.
+
+    load_cache_summary(cache_path) -> dict
+        Reads a previously saved tree.json and returns it.
+
+    visualize_summary_tree(tree, show_graph, max_text_len) -> None
+        Pretty-prints the tree in the terminal and optionally opens a
+        matplotlib window with a networkx layout.
+
+Data path during indexing:
+    1. text_chunks are stored as leaf_0, leaf_1, ...
+    2. Every 'merge_num' consecutive leaves are merged (sequential_merge)
+       and summarized (summarize_leaf) into summary_0_0, summary_0_1, ...
+    3. The summaries themselves are grouped and summarized again
+       (summarize_summary) into summary_1_0, summary_1_1, ...
+    4. This repeats until fewer than ~1.2 * merge_num nodes remain.
+    5. The full tree dict is written to tree.json.
+"""
+
 import json
 import os
 import time
