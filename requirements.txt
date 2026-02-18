@@ -16,6 +16,7 @@ PyYAML==6.0.2
 rouge==1.0.1
 scikit_learn==1.6.1
 sentence_transformers==3.3.1
+k-means-constrained==0.9.0
 spacy==3.8.11
 torch==2.9.1
 transformers==4.48.0

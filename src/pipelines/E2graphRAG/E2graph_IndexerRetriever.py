@@ -28,12 +28,13 @@ class SummaryTree(Database):
         tokenizer: AutoTokenizer,
         overlap: int,
         merge_num: int,
+        strategy: str,
         recycle_cache=False,
     ):
         """Build the summary tree from the text chunks."""
         print("Building summary tree...")
         result, execution_time = build_tree(
-            text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=recycle_cache
+            text_chunks, llm, tokenizer, overlap, merge_num, strategy=strategy, recycle_cache=recycle_cache
         )
         self.tree = result  # type: ignore
 
@@ -92,9 +93,12 @@ class E2GraphDatabase(Database):
         tokenizer: AutoTokenizer,
         overlap: int,
         merge_num: int,
+        strategy: str,
         use_cache=False,
     ):
-        self.summary_tree.build_summary_tree(text_chunks, llm, tokenizer, overlap, merge_num, recycle_cache=use_cache)
+        self.summary_tree.build_summary_tree(
+            text_chunks, llm, tokenizer, overlap, merge_num, strategy=strategy, recycle_cache=use_cache
+        )
         self.entity_graph.build_graph(text_chunks, nlp=self.nlp, use_cache=use_cache)
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
@@ -111,10 +115,13 @@ class E2GraphDatabase(Database):
 class E2GraphIndexerRetriever(IndexerRetriever):
     """Abstract base class for indexing and retrieving data."""
 
-    def __init__(self, database: E2GraphDatabase = E2GraphDatabase()):
+    def __init__(
+        self, database: E2GraphDatabase = E2GraphDatabase(), summary_tree_clustering_strategy: str = "document"
+    ):
         self.llm = llm_mistral_medium()
         self.tokenizer = tokenizer_mistral_7b()
         self.database: E2GraphDatabase = database
+        self.strategy = summary_tree_clustering_strategy
         self.retriever = None  # type: ignore
 
     def print_database(self):
@@ -159,6 +166,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             overlap=overlap,
             merge_num=16,
             use_cache=authorize_cache_recycling,
+            strategy=self.strategy,
         )
 
         self.initialize_retriever()

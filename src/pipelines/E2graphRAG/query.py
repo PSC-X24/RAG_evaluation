@@ -572,7 +572,9 @@ class Retriever:
             return result
 
         if kwargs.get("debug", True):
-            print(f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}")
+            print(
+                f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}, between entities: {local_res.keys()}"
+            )
 
         while chunk_count > kwargs.get("max_chunk_setting", 25):
             prev_local_res = {

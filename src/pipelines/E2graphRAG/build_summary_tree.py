@@ -49,6 +49,7 @@ Data path during indexing:
 """
 
 import json
+import math
 import os
 import time
 from textwrap import shorten
@@ -56,10 +57,12 @@ from typing import Any
 
 import matplotlib.pyplot as plt  # type: ignore[import-untyped]
 import networkx as nx  # type: ignore[import-untyped]
+from sklearn.cluster import KMeans
 from transformers import AutoTokenizer, Pipeline
 
 from src.pipelines.E2graphRAG import cache_folder
 from src.pipelines.E2graphRAG.prompt_dict import Prompts
+from src.pipelines.embedder import mistral_embedder
 
 
 def sequential_merge(chunks: list[str], tokenizer: AutoTokenizer, overlap: int) -> str:
@@ -101,13 +104,63 @@ def summarize_summary(text: str, llm: Pipeline) -> list[str]:
     return res
 
 
+def _cluster_by_labels(node_ids: list[str], labels) -> list[list[str]]:
+    clusters: dict[int, list[str]] = {}
+    for node_id, label in zip(node_ids, labels):
+        clusters.setdefault(int(label), []).append(node_id)
+    return [clusters[idx] for idx in sorted(clusters)]
+
+
+def _merge_texts(cache: dict[str, dict], node_ids: list[str]) -> list[str]:
+    return [cache[node_id]["text"] for node_id in node_ids]
+
+
+def _cluster_ids(
+    strategy: str,
+    node_ids: list[str],
+    cluster_size: int,
+    cache: dict[str, dict],
+) -> list[list[str]]:
+    if strategy == "document":
+        return [node_ids[i : i + cluster_size] for i in range(0, len(node_ids), cluster_size)]
+    if strategy in ("k-means", "k-clusters"):
+        embedder = mistral_embedder()
+        texts = _merge_texts(cache, node_ids)
+        embeddings = embedder.encode(texts, batch_size=16)
+        k = max(2, math.ceil(len(node_ids) / cluster_size))
+
+        if strategy == "k-means":
+            model = KMeans(n_clusters=k, random_state=0, n_init="auto")
+            labels = model.fit_predict(embeddings)
+            return _cluster_by_labels(node_ids, labels)
+
+        # k-means-constrained to enforce cluster_size
+        from k_means_constrained import KMeansConstrained
+
+        size_max = cluster_size
+        size_min = max(2, cluster_size // 2)  # Allow some flexibility
+        model = KMeansConstrained(
+            n_clusters=k,
+            size_min=size_min,
+            size_max=size_max,
+            random_state=0,
+        )
+        labels = model.fit_predict(embeddings)
+        return _cluster_by_labels(node_ids, labels)
+
+    if strategy == "entity":
+        raise NotImplementedError("Entity-based clustering is not implemented yet.")
+    raise ValueError(f"Unknown clustering strategy: {strategy}")
+
+
 def build_tree(
     text_chunks: list[str],
     llm: Any,
     tokenizer: AutoTokenizer,
     overlap: int,
     merge_num: int,
-    recycle_cache: bool = False,
+    strategy: str,  # Among "document": natural E2Graph clustering, "k-means": embedding K-means, "k-clusters": embedding constrained k-means (slow), "entity"
+    recycle_cache: bool,
 ):
     """Build the tree from the text."""
     build_start_time = time.time()
@@ -127,38 +180,42 @@ def build_tree(
 
     # do summarize for the first level.
     summary_id_count = 0
-    for i in range(0, len(text_chunks), merge_num):
-        merged_chunks = sequential_merge(text_chunks[i : i + merge_num], tokenizer, overlap)
+    leaf_ids = [f"leaf_{i}" for i in range(len(text_chunks))]
+    leaf_clusters = _cluster_ids(strategy, leaf_ids, merge_num, cache)
+    for cluster_ids in leaf_clusters:
+        merged_chunks = sequential_merge(
+            _merge_texts(cache, cluster_ids), tokenizer, overlap if strategy == "document" else 0
+        )
         summary = summarize_leaf(merged_chunks, llm)
         cache[f"summary_0_{summary_id_count}"] = {
             "text": summary,
-            "children": [f"leaf_{j}" for j in range(i, i + merge_num)],
+            "children": cluster_ids,
             "parent": [],
         }
         summary_id_count += 1
-        for j in range(i, min(i + merge_num, len(text_chunks))):
-            cache[f"leaf_{j}"]["parent"] = f"summary_{summary_id_count}"
+        for leaf_id in cluster_ids:
+            cache[leaf_id]["parent"] = f"summary_{summary_id_count}"
 
     to_summarize = [f"summary_0_{i}" for i in range(summary_id_count)]
-    to_summarize = [cache[i]["text"] for i in to_summarize]
     level = 1
     # do summarize for the rest levels.
     while len(to_summarize) > 1.2 * merge_num:
         new_summary_id_count = 0
-        for i in range(0, len(to_summarize), merge_num):
+        summary_clusters = _cluster_ids(strategy, to_summarize, merge_num, cache)
+        for cluster_ids in summary_clusters:
             # for summary, there is no overlap.
-            merged_chunks = sequential_merge(to_summarize[i : i + merge_num], tokenizer, 0)
+            merged_chunks = sequential_merge(_merge_texts(cache, cluster_ids), tokenizer, 0)
             # for summary, using different prompt.
             summary = summarize_summary(merged_chunks, llm)
             # key format: summary_{level}_{i}
             cache[f"summary_{level}_{new_summary_id_count}"] = {
                 "text": summary,
-                "children": [f"summary_{level - 1}_{j}" for j in range(i, i + merge_num)],
+                "children": cluster_ids,
                 "parent": [],
             }
             new_summary_id_count += 1
-            for j in range(i, min(i + merge_num, len(to_summarize))):
-                cache[f"summary_{level - 1}_{j}"]["parent"] = f"summary_{level}_{new_summary_id_count}"
+            for child_id in cluster_ids:
+                cache[child_id]["parent"] = f"summary_{level}_{new_summary_id_count}"
         # update the to_summarize list.
         to_summarize = [f"summary_{level}_{i}" for i in range(new_summary_id_count)]
         level += 1
@@ -405,6 +462,8 @@ if __name__ == "__main__":
         tokenizer=tokenizer,
         overlap=10,
         merge_num=3,
+        strategy="document",
+        recycle_cache=False,
     )
 
     print(f"Tree building took {exectution_time} seconds.")

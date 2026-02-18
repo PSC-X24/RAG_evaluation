@@ -7,8 +7,10 @@ from src.pipelines.mistralInference import MistralInference
 class E2GraphRAG(RAG):
     """E2graph RAG implementation using BaselineChunker, E2graph_IndexerRetriever, and a placeholder Inference."""
 
-    def __init__(self):
+    def __init__(self, summary_tree_clustering_strategy: str = "document"):
+        # summary_tree_clustering_strategy can be "document" for natural E2Graph clustering, "k-means" for embedding K-means,
+        # "k-clusters" for embedding constrained k-means (slow), or "entity" for entity-based clustering.
         chunker = BaselineChunker()
-        indexer = E2GraphIndexerRetriever()
+        indexer = E2GraphIndexerRetriever(summary_tree_clustering_strategy=summary_tree_clustering_strategy)
         inference = MistralInference()
         super().__init__(chunker, indexer, inference)
