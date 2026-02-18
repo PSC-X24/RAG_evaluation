@@ -58,9 +58,12 @@ from typing import Any
 import matplotlib.pyplot as plt  # type: ignore[import-untyped]
 import networkx as nx  # type: ignore[import-untyped]
 from sklearn.cluster import KMeans
+from sklearn.preprocessing import normalize
 from transformers import AutoTokenizer, Pipeline
 
+from src.pipelines.BM25.rank import score_bm25
 from src.pipelines.E2graphRAG import cache_folder
+from src.pipelines.E2graphRAG.extract_graph import SpacyExtractor
 from src.pipelines.E2graphRAG.prompt_dict import Prompts
 from src.pipelines.embedder import mistral_embedder
 
@@ -120,6 +123,7 @@ def _cluster_ids(
     node_ids: list[str],
     cluster_size: int,
     cache: dict[str, dict],
+    nlp=SpacyExtractor(),
 ) -> list[list[str]]:
     if strategy == "document":
         return [node_ids[i : i + cluster_size] for i in range(0, len(node_ids), cluster_size)]
@@ -148,8 +152,61 @@ def _cluster_ids(
         labels = model.fit_predict(embeddings)
         return _cluster_by_labels(node_ids, labels)
 
-    if strategy == "entity":
-        raise NotImplementedError("Entity-based clustering is not implemented yet.")
+    if strategy in ("entity", "entity-normalized"):
+        texts = _merge_texts(cache, node_ids)
+        entity_counts: list[dict[str, int]] = []
+        all_entities: set[str] = set()
+        for text in texts:
+            appearance = nlp(text)["appearance_count"]
+            entity_counts.append(appearance)
+            all_entities.update(appearance.keys())
+
+        if not all_entities:
+            return _cluster_ids(
+                "k-means", node_ids, cluster_size, cache
+            )  # Fallback to k-means clustering if no entities found.
+
+        entities = sorted(all_entities)
+        doc_lengths = [sum(counts.values()) for counts in entity_counts]
+        avdl = sum(doc_lengths) / len(doc_lengths) if doc_lengths else 1.0
+        n_docs = len(entity_counts)
+        doc_freq = {entity: sum(1 for counts in entity_counts if entity in counts) for entity in entities}
+
+        # BM25 matrix: rows are chunks, columns are entities.
+        bm25_matrix: list[list[float]] = []
+        for doc_idx, counts in enumerate(entity_counts):
+            dl = doc_lengths[doc_idx] if doc_lengths else 0.0
+            row: list[float] = []
+            for entity in entities:
+                freq = counts.get(entity, 0)
+                if freq == 0:
+                    row.append(0.0)
+                    continue
+                row.append(
+                    score_bm25(
+                        n=doc_freq[entity],
+                        f=freq,
+                        qf=1,
+                        r=0,
+                        N=n_docs,
+                        dl=dl,
+                        avdl=avdl if avdl > 0 else 1.0,
+                    )
+                )
+            bm25_matrix.append(row)
+
+        if len(node_ids) < 2:
+            return [node_ids]
+
+        # Normalize per-chunk vectors to reduce scale differences between chunks.
+        if strategy == "entity-normalized":
+            bm25_vectors = normalize(bm25_matrix, norm="l2", axis=1)
+        else:
+            bm25_vectors = bm25_matrix
+        k = min(len(node_ids), max(2, math.ceil(len(node_ids) / cluster_size)))
+        model = KMeans(n_clusters=k, random_state=0, n_init="auto")
+        labels = model.fit_predict(bm25_vectors)
+        return _cluster_by_labels(node_ids, labels)
     raise ValueError(f"Unknown clustering strategy: {strategy}")
 
 

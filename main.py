@@ -5,7 +5,7 @@ from src.datasets.datasets import load_documents_from_dataset
 from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
 
 if __name__ == "__main__":
-    rag = E2GraphRAG(summary_tree_clustering_strategy="k-clusters")
+    rag = E2GraphRAG(summary_tree_clustering_strategy="entity-normalized")
 
     documents = load_documents_from_dataset("paulgrahamQA")
     rag.initialize_from_documents(documents, authorize_cache_recycling=False)

@@ -139,7 +139,7 @@ class SpacyExtractor(Extractor):
         double_nouns = {}
         appearance_count = {}
 
-        # TODO: 一个chunk里的连通还是一个句子里连通？
+        # TODO: this is sentence co-occurence; we could consider chunk co-occurent
         for sent in doc.sents:
             sentence_terms = []
 
