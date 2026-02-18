@@ -361,7 +361,7 @@ class Retriever:
             chunks = self.detect_contiguous_chunks(chunks)
             for chunk_list in chunks:
                 str_of_list = self.get_contiguous_chunks(chunk_list)
-                res_str.append(Chunk(content=str_of_list, metadata={"entity_key": key}))
+                res_str.append(Chunk(content=str_of_list, metadata={"entity_key": key, "chunk_ids": chunk_list}))
         return res_str
 
     def local_retrieval(self, entities: list[str], shortest_path_k: int = 4) -> dict[str, list[str]]:
@@ -467,6 +467,11 @@ class Retriever:
         self, candidate_chunk_ids: list[str], entities: list[str], top_k: int
     ) -> dict[str, list[str]]:
         # occurrence ranking.
+        assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
+        # no duplicates
+        assert len(candidate_chunk_ids) == len(
+            set(candidate_chunk_ids)
+        ), "There should be no duplicate chunk ids in candidate_chunk_ids."
         filtered_res = {}
         filtered_chunk_ids = []
         chunk_count = []
@@ -493,16 +498,34 @@ class Retriever:
 
         if len(filtered_chunk_ids) > top_k:
             filtered_chunk_ids = filtered_chunk_ids[:top_k]
+        elif len(filtered_chunk_ids) < top_k:
+            remaining = [chunk_id for chunk_id in candidate_chunk_ids if chunk_id not in set(filtered_chunk_ids)]
+            needed = top_k - len(filtered_chunk_ids)
+            filtered_chunk_ids.extend(remaining[:needed])
 
         for id in filtered_chunk_ids:
-            for entity in entities:
-                if entity in self.inverse_index.get(id, []):
-                    filtered_res.setdefault(entity, []).append(id)
+            if id.startswith("leaf_"):
+                for entity in entities:
+                    if entity in self.inverse_index.get(id, []):
+                        filtered_res.setdefault(entity, []).append(id)
+            else:
+                filtered_res.setdefault("__summary__", []).append(id)
+
+        included_ids = set()
+        for chunk_ids in filtered_res.values():
+            included_ids.update(chunk_ids)
+        assert set(filtered_chunk_ids).issubset(
+            included_ids
+        ), "filtered_res is missing some ids from filtered_chunk_ids."
 
         filtered_res = self.merge_keys(filtered_res)
+        # print(f"chunks kept after occurrence ranking: {filtered_res}")
         return filtered_res
 
     def query(self, query, **kwargs):
+        # New field: top_k
+        top_k = kwargs.get("max_chunk_setting", 25)
+
         # step 1: extract the Entities from the query.
         # reuse the naive_extract_graph function, which is used in the graph building process.
         entities = self.nlp.naive_extract_graph(query.split("\n")[0])
@@ -515,7 +538,7 @@ class Retriever:
         if len(entities) == 0:
             if kwargs.get("debug", True):
                 print("No entities detected, using dense retrieval.")
-            chunk_ids = self.dense_retrieval(query, kwargs.get("max_chunk_setting", 25))
+            chunk_ids = self.dense_retrieval(query, top_k)
             result = {"chunks": self.format_res(chunk_ids)}
             if kwargs.get("debug", True):
                 supplement_info = self._build_supplement_info(
@@ -542,41 +565,55 @@ class Retriever:
         chunk_counts_history = []
         chunk_counts_history.append((shortest_path_k, chunk_count))
 
-        # if the chunk count is 0, occurrence ranking.
-        if chunk_count == 0:
-            if kwargs.get("debug", True):
-                print("No chunks retrieved from local retrieval, using occurrence ranking.")
-            query_embed = self.embedder.encode(query).reshape(1, -1)
-            # retrieve the top 2 k chunks.
-            _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=kwargs.get("max_chunk_setting", 25) * 2)  # type: ignore
-            condidate_chunks_indexs = condidate_chunks_indexs[0]
-            condidate_chunk_ids = [self.collapse_tree_ids[i] for i in condidate_chunks_indexs]
-            filtered_chunk_ids = self.occurrence_ranking(
-                condidate_chunk_ids, entities, kwargs.get("max_chunk_setting", 25)
-            )
-            # return the entity_entityB: [chunk_id1, chunk_id2, ...]
-            res_str: list[Chunk] = self.format_res(filtered_chunk_ids)
-
-            result = {"chunks": res_str}
-            if kwargs.get("debug", True):
-                supplement_info = self._build_supplement_info(
-                    filtered_chunk_ids,
-                    entities,
-                    filtered_chunk_ids,
-                    list(filtered_chunk_ids.keys()),
-                    kwargs.get("max_chunk_setting", 25),
-                    chunk_counts_history,
-                )
-                result.update(supplement_info)
-                result["retrieval_type"] = "Occurrence Rerank"  # type: ignore
-            return result
-
         if kwargs.get("debug", True):
             print(
                 f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}, between entities: {local_res.keys()}"
             )
 
-        while chunk_count > kwargs.get("max_chunk_setting", 25):
+        # if the chunk count is not enough, complete by occurrence ranking.
+        if chunk_count < top_k:
+            # New case: if we don't have enough with the initial shortest_path_k, we have to find new chunks to reach exactly top_k
+            # If we have fewer, we actually also occurence rank:
+            if kwargs.get("debug", True):
+                print(
+                    f"Not enough chunks retrieved from local retrieval; {chunk_count} < {top_k}, using occurrence ranking."
+                )
+            query_embed = self.embedder.encode(query).reshape(1, -1)
+            # retrieve the top 2 k chunks.
+            _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=top_k * 2 - chunk_count)  # type: ignore #2*top_k - chunk_count because we might remove up to chunk_count chunks to avoid duplicates
+            condidate_chunks_indexs = condidate_chunks_indexs[0]
+            condidate_chunk_ids = [self.collapse_tree_ids[i] for i in condidate_chunks_indexs]
+            # Remove duplicates between local_res and condidate_chunk_ids
+            local_ids = set()
+            for chunk_ids in local_res.values():
+                local_ids.update(chunk_ids)
+            condidate_chunk_ids = [chunk_id for chunk_id in condidate_chunk_ids if chunk_id not in local_ids]
+            filtered_chunk_ids = self.occurrence_ranking(condidate_chunk_ids, entities, top_k - chunk_count)
+            # return the entity_entityB: [chunk_id1, chunk_id2, ...]
+            res_str_local: list[Chunk] = self.format_res(local_res)
+            res_str_occurence: list[Chunk] = self.format_res(filtered_chunk_ids)
+
+            result = {"chunks": res_str_local + res_str_occurence}
+            if kwargs.get("debug", True):
+                combined = {key: list(value) for key, value in local_res.items()}
+                for key, value in filtered_chunk_ids.items():
+                    combined.setdefault(key, []).extend(value)
+                combined = self.merge_keys(combined)
+                supplement_info = self._build_supplement_info(
+                    combined,
+                    entities,
+                    combined,
+                    list(combined.keys()),
+                    self._count_chunks(combined),
+                    chunk_counts_history,
+                )
+                result.update(supplement_info)
+                result["retrieval_type"] = (  # type: ignore
+                    f"Local for {chunk_count} chunks, Occurrence Rerank for {top_k - chunk_count}"
+                )
+            return result
+
+        while chunk_count > top_k:
             prev_local_res = {
                 i: [j for j in local_res[i]] for i in local_res
             }  # TODO: si ça bug, remettre la deep copy ici
@@ -588,9 +625,10 @@ class Retriever:
             chunk_count = self._count_chunks(local_res)
             chunk_counts_history.append((shortest_path_k, chunk_count))
 
-        # if the chunk count is 0, dense retrieval + entity filter.
-        # if the chunk count is not 0, return the result.
-        if chunk_count != 0:
+        # OUTDATED if the chunk count is 0, dense retrieval + entity filter.
+        # OUTDATED if the chunk count is not 0, return the result.
+        # Now, we don't accept fewer than k chunks; so if we have less we do some better heuristics
+        if chunk_count == top_k:
             # format the result.
             print(f"BOTTOM2TOP: final chunk_count {chunk_count}")
             res_str: list[Chunk] = self.format_res(local_res)
@@ -610,9 +648,10 @@ class Retriever:
                     f"Local, Loop for {len(chunk_counts_history) - 1} times"
                 )
             return result
-        # the previous local result is not empty, so we can use it as candidate chunks.
+        # OUTDATED the previous local result is not empty, so we can use it as candidate chunks.
+        # the previous local result has at least top_k chunks, so we can use it as candidate chunks.
         candidate_chunks = prev_local_res
-        res_ids = self.entityaware_filter(candidate_chunks, entities, kwargs.get("max_chunk_setting", 25))
+        res_ids = self.entityaware_filter(candidate_chunks, entities, top_k)
         chunk_count = self._count_chunks(res_ids)
         res_str: list[Chunk] = self.format_res(res_ids)
         result = {"chunks": res_str}
@@ -623,7 +662,7 @@ class Retriever:
                 entities,
                 res_ids,
                 list(res_ids.keys()),
-                25,
+                top_k,
                 chunk_counts_history,
             )
             result.update(supplement_info)
