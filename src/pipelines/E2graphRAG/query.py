@@ -355,13 +355,18 @@ class Retriever:
 
         return res
 
-    def format_res(self, res: dict[str, list[str]]) -> list[Chunk]:
+    def format_res(self, res: dict[str, list[str]], query_method_used: str) -> list[Chunk]:
         res_str = []
         for key, chunks in res.items():
             chunks = self.detect_contiguous_chunks(chunks)
             for chunk_list in chunks:
                 str_of_list = self.get_contiguous_chunks(chunk_list)
-                res_str.append(Chunk(content=str_of_list, metadata={"entity_key": key, "chunk_ids": chunk_list}))
+                res_str.append(
+                    Chunk(
+                        content=str_of_list,
+                        metadata={"entity_key": key, "chunk_ids": chunk_list, "query_method_used": query_method_used},
+                    )
+                )
         return res_str
 
     def local_retrieval(self, entities: list[str], shortest_path_k: int = 4) -> dict[str, list[str]]:
@@ -539,7 +544,7 @@ class Retriever:
             if kwargs.get("debug", True):
                 print("No entities detected, using dense retrieval.")
             chunk_ids = self.dense_retrieval(query, top_k)
-            result = {"chunks": self.format_res(chunk_ids)}
+            result = {"chunks": self.format_res(chunk_ids, query_method_used="Dense Retrieval")}
             if kwargs.get("debug", True):
                 supplement_info = self._build_supplement_info(
                     chunk_ids,
@@ -590,8 +595,8 @@ class Retriever:
             condidate_chunk_ids = [chunk_id for chunk_id in condidate_chunk_ids if chunk_id not in local_ids]
             filtered_chunk_ids = self.occurrence_ranking(condidate_chunk_ids, entities, top_k - chunk_count)
             # return the entity_entityB: [chunk_id1, chunk_id2, ...]
-            res_str_local: list[Chunk] = self.format_res(local_res)
-            res_str_occurence: list[Chunk] = self.format_res(filtered_chunk_ids)
+            res_str_local: list[Chunk] = self.format_res(local_res, query_method_used="Local Retrieval")
+            res_str_occurence: list[Chunk] = self.format_res(filtered_chunk_ids, query_method_used="Occurrence Ranking")
 
             result = {"chunks": res_str_local + res_str_occurence}
             if kwargs.get("debug", True):
@@ -631,7 +636,7 @@ class Retriever:
         if chunk_count == top_k:
             # format the result.
             print(f"BOTTOM2TOP: final chunk_count {chunk_count}")
-            res_str: list[Chunk] = self.format_res(local_res)
+            res_str: list[Chunk] = self.format_res(local_res, query_method_used="Local Retrieval")
 
             result = {"chunks": res_str}
             if kwargs.get("debug", True):
@@ -653,7 +658,7 @@ class Retriever:
         candidate_chunks = prev_local_res
         res_ids = self.entityaware_filter(candidate_chunks, entities, top_k)
         chunk_count = self._count_chunks(res_ids)
-        res_str: list[Chunk] = self.format_res(res_ids)
+        res_str: list[Chunk] = self.format_res(res_ids, query_method_used="EntityAware Filter over Local Retrieval")
         result = {"chunks": res_str}
         result["chunk_counts_history"] = chunk_counts_history
         if kwargs.get("debug", True):
