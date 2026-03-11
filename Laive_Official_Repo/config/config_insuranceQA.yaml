@@ -1,0 +1,37 @@
+indexing:
+  API_KEY: ""
+  temperature: 0.3
+  dataset_name: insuranceQA
+  language: FR
+  embedding_model_name: sentence-transformers/all-MiniLM-L12-v2
+  log: false
+  dataset_features:
+    Catégorie: "Une seule des trois valeurs possibles : IARD, SANTE ou PREVOYANCE. Identifie le type général de couverture auquel appartient le document (ex. : assurance habitation → IARD, assurance maladie → SANTE, assurance décès/incapacité → PREVOYANCE). Si aucune de ces catégories ne peut être déterminée, retourne \"None\"." 
+    Produit: Indique le produit spécifique du contract. Le produit doit être tiré à partir du document UNIQUEMENT et non pas le titre. Si le produit n’est pas clairement identifiable, retourne "None". Nettoie les caractères spéciaux touvés dans le produit.
+    Année: L’année de début de validité du contrat ou document d’assurance. Elle doit être retournée sous forme de **chaîne de caractères** au format YYYY (exemple "2023"). Si elle n’est pas présente ou ambiguë, retourne "None".
+    Mois: Le mois de début de validité du contrat ou document d’assurance. Il doit être retourné sous forme de **chaîne de caractères** au format MM (de "01" à "12"). Si le mois n’est pas indiqué ou incertain, retourne "None".
+
+
+retrieval:
+  API_KEY: ""
+  COHERE_API_KEY: ""
+  dataset_name: insuranceQA
+  k: 10
+  embedding_model_name: sentence-transformers/all-MiniLM-L12-v2
+  encoder_model_name: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
+  temperature: 0.3
+  dataset_features:
+    Catégorie: "Une seule des trois valeurs possibles : IARD, SANTE ou PREVOYANCE. Identifie le type général de couverture auquel appartient le document (ex. : assurance habitation → IARD, assurance maladie → SANTE, assurance décès/incapacité → PREVOYANCE). Si aucune de ces catégories ne peut être déterminée, retourne \"None\"."  
+    Produit: Indique le produit spécifique du contract. Le produit doit être tiré à partir du document UNIQUEMENT et non pas le titre. Si le produit n’est pas clairement identifiable, retourne "None". Nettoie les caractères spéciaux touvés dans le produit.
+    Année: L’année de début de validité du contrat ou document d’assurance. Elle doit être retournée sous forme de **chaîne de caractères** au format YYYY (exemple "2023"). Si elle n’est pas présente ou ambiguë, retourne "None".
+    Mois: Le mois de début de validité du contrat ou document d’assurance. Il doit être retourné sous forme de **chaîne de caractères** au format MM (de "01" à "12"). Si le mois n’est pas indiqué ou incertain, retourne "None".
+  dataset_description: ""
+  language: FR
+  alpha: 0.5
+  log_retrieve: true
+  log_ecgraph_retrieve: false
+  USE_PARALLEL_COMPUTING: false
+  USE_PREPROCESSOR: false
+  USE_CLASSIFIER: false
+  USE_ECGRAPH: true
+  USE_FUSION_RAG: true

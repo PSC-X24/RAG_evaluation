@@ -1,0 +1,36 @@
+indexing:
+  API_KEY: ""
+  temperature: 0.3
+  dataset_name: financeQA
+  language: ENG
+  embedding_model_name: sentence-transformers/all-MiniLM-L12-v2
+  log: true
+  dataset_features:
+    company: "A 4-letter stock ticker symbol. Examples : Nvidia -> NVDA. If not found return \"None\"."
+    year: "The year of the report. If not found return \"None\"."
+    period: "The quarter of the report. For example : Q1, Q2. If not found return \"None\"."
+
+
+retrieval:
+  API_KEY: ""
+  COHERE_API_KEY: ""
+  dataset_name: financeQA
+  k: 10
+  embedding_model_name: sentence-transformers/all-MiniLM-L12-v2
+  encoder_model_name: cross-encoder/ms-marco-MiniLM-L-6-v2
+  temperature: 0.3
+  dataset_features:
+    company: "A 4-letter stock ticker symbol. Examples : Nvidia -> NVDA. If not found return \"None\"."
+    year: "The year of the report. If not found return \"None\"."
+    period: "The quarter of the report. For example : Q1, Q2. If not found return \"None\"."
+  dataset_description: ""
+  language: ENG
+  alpha: 0.5
+  log_retrieve: true
+  log_ecgraph_retrieve: false
+  USE_PARALLEL_COMPUTING: false
+  USE_PREPROCESSOR: false
+  USE_CLASSIFIER: false
+  USE_ECGRAPH: true
+  USE_FUSION_RAG: true
+
