@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 [tool.ruff]
 line-length = 120
 
@@ -10,3 +11,13 @@ unfixable = ["F401", "F841"]
 [tool.ruff.format]
 quote-style = "double"
 docstring-code-format = true
+
+=======
+>>>>>>> Stashed changes
+[project]
+name = "rag-evaluation"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
