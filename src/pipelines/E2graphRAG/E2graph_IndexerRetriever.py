@@ -198,9 +198,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
                 extracted = nlp.naive_extract_graph(chunk.content)
                 entities: list[str] = extracted.get("nouns", [])
 
-                props = self.proposition_extractor.chunk_to_propositions_with_entities(
-                    chunk, entities
-                )
+                props = self.proposition_extractor.chunk_to_propositions_with_entities(chunk, entities)
                 for prop in props:
                     self._leaf_to_parent[f"leaf_{leaf_index}"] = chunk.content
                     leaf_index += 1
@@ -263,8 +261,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
                 expanded.append(
                     Chunk(
                         content=parent_text,
-                        metadata={k: v for k, v in chunk.metadata.items()
-                                  if k not in ("parent_content", "leaf_ids")},
+                        metadata={k: v for k, v in chunk.metadata.items() if k not in ("parent_content", "leaf_ids")},
                         document_id=chunk.document_id,
                         document_title=chunk.document_title,
                         page_span=chunk.page_span,
