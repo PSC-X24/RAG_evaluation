@@ -251,7 +251,7 @@ class Retriever:
         # only used when the dense retrieval is implemented.
         # return the faiss index.
         docs = self.collapse_tree
-        doc_embeds = self.embedder.encode(docs, batch_size=16)
+        doc_embeds = self.embedder.encode(docs)
         # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
@@ -361,16 +361,12 @@ class Retriever:
             chunks = self.detect_contiguous_chunks(chunks)
             for chunk_list in chunks:
                 str_of_list = self.get_contiguous_chunks(chunk_list)
-<<<<<<< Updated upstream:src/pipelines/E2graphRAG/query.py
                 res_str.append(
                     Chunk(
                         content=str_of_list,
                         metadata={"entity_key": key, "leaf_ids": chunk_list, "query_method_used": query_method_used},
                     )
                 )
-=======
-                res_str.append(Chunk(content=str_of_list, metadata={"entity_key": key, "leaf_ids": chunk_list}))
->>>>>>> Stashed changes:src/baseline/E2graph_IndexerRetriever/query.py
         return res_str
 
     def local_retrieval(self, entities: list[str], shortest_path_k: int = 4) -> dict[str, list[str]]:

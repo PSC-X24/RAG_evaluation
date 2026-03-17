@@ -134,7 +134,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self,
         database: E2GraphDatabase = E2GraphDatabase(),
         summary_tree_clustering_strategy: str = "document",
-        proposition_extractor: "PropositionExtractor | None" = None,
+        proposition_extractor: PropositionExtractor | None = None,
     ):
         self.llm = llm_mistral_medium()
         self.tokenizer = tokenizer_mistral_7b()

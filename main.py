@@ -2,13 +2,14 @@
 
 
 from src.datasets.datasets import load_documents_from_dataset
+from src.extensions.Propositions import PropositionExtractor
 from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
 
 if __name__ == "__main__":
     rag = E2GraphRAG(summary_tree_clustering_strategy="entity-normalized")
 
     documents = load_documents_from_dataset("paulgrahamQA")
-    rag.initialize_from_documents(documents, authorize_cache_recycling=True)
+    rag.initialize_from_documents(documents, authorize_cache_recycling=False)
     # Fake test of the RAG on a custom prompt:
     # question = "What is the main idea of the essay 'Hackers and Painters' by Paul Graham?"
     question = "What jobs did Paul Graham have in the past?"
