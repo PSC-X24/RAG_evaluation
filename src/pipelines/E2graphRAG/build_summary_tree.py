@@ -62,7 +62,6 @@ from sklearn.preprocessing import normalize
 from transformers import AutoTokenizer, Pipeline
 
 from src.pipelines.BM25.rank import score_bm25
-from src.pipelines.E2graphRAG import cache_folder
 from src.pipelines.E2graphRAG.extract_graph import SpacyExtractor
 from src.pipelines.E2graphRAG.prompt_dict import Prompts
 from src.pipelines.embedder import mistral_embedder
@@ -125,6 +124,28 @@ def _cluster_ids(
     cache: dict[str, dict],
     nlp=SpacyExtractor(),
 ) -> list[list[str]]:
+    """
+    Supported strategies:
+        - "document":
+            Splits `node_ids` sequentially into contiguous batches of size `cluster_size`
+            (order-preserving, no semantic clustering).
+        - "k-means":
+            Embeds merged node texts, then applies standard K-Means to group semantically
+            similar nodes. The number of clusters is derived from `len(node_ids) / cluster_size`.
+        - "k-clusters":
+            Embeds merged node texts, then applies constrained K-Means
+            (`KMeansConstrained`) with approximate size bounds to keep clusters closer
+            to `cluster_size`.
+        - "entity":
+            Builds per-node BM25-weighted vectors from extracted entity appearance counts,
+            then clusters those vectors with K-Means.
+        - "entity-normalized":
+            Same as "entity", but L2-normalizes each BM25 vector before K-Means to reduce
+            per-node magnitude effects.
+    Notes:
+        - If entity-based strategies find no entities, the function falls back to "k-means".
+        - Any unsupported `strategy` raises `ValueError`.
+    """
     if strategy == "document":
         return [node_ids[i : i + cluster_size] for i in range(0, len(node_ids), cluster_size)]
     if strategy in ("k-means", "k-clusters"):
@@ -141,7 +162,7 @@ def _cluster_ids(
         # k-means-constrained to enforce cluster_size
         from k_means_constrained import KMeansConstrained
 
-        size_max = cluster_size
+        size_max = int(cluster_size * 1.2)
         size_min = max(2, cluster_size // 2)  # Allow some flexibility
         model = KMeansConstrained(
             n_clusters=k,
@@ -218,6 +239,7 @@ def build_tree(
     merge_num: int,
     strategy: str,  # Among "document": natural E2Graph clustering, "k-means": embedding K-means, "k-clusters": embedding constrained k-means (slow), "entity"
     recycle_cache: bool,
+    cache_folder: str,
 ):
     """Build the tree from the text."""
     build_start_time = time.time()
@@ -521,6 +543,7 @@ if __name__ == "__main__":
         merge_num=3,
         strategy="document",
         recycle_cache=False,
+        cache_folder="cache_build_tree_main",
     )
 
     print(f"Tree building took {exectution_time} seconds.")

@@ -68,8 +68,6 @@ import spacy
 import torch
 from transformers import AutoTokenizer, pipeline
 
-from src.pipelines.E2graphRAG import cache_folder
-
 nltk.download("punkt_tab")
 
 # Get logger for this module
@@ -343,7 +341,7 @@ def build_graph(triplets: list[tuple[str, str, int]]) -> nx.Graph:
     return G
 
 
-def load_cache(method_name: str):
+def load_cache(method_name: str, cache_folder: str):
     """Load the cached graph, index, and appearance count from files."""
     graph_file_path = os.path.join(cache_folder, f"graph_{method_name}.json")
     index_file_path = os.path.join(cache_folder, f"index_{method_name}.json")
@@ -373,7 +371,7 @@ def save_appearance_count(result, cache_path: str):
         json.dump(result, f, indent=4)
 
 
-def extract_graph(text: list[str], nlp: Extractor, use_cache=True):
+def extract_graph(text: list[str], nlp: Extractor, cache_folder: str, use_cache=True):
     """Extract the entity graph from the text chunks."""
     extract_start_time = time.time()
     if (
@@ -384,7 +382,7 @@ def extract_graph(text: list[str], nlp: Extractor, use_cache=True):
     ):
         method_name = nlp.method
         return (
-            load_cache(method_name),
+            load_cache(method_name, cache_folder),
             -1,
         )  # en gros si le entity graph existe deja, on le charge et on retourne -1 comme temps d'extraction.
     else:
@@ -443,6 +441,7 @@ if __name__ == "__main__":
     (G, index, appearance_count), execution_time = extract_graph(
         text=sample_text,
         nlp=bert_extractor,
+        cache_folder="cache_extract_graph_main",
         use_cache=False,
     )
 
