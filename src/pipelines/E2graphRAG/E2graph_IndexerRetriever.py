@@ -149,8 +149,9 @@ class E2GraphIndexerRetriever(IndexerRetriever):
     def __init__(
         self,
         cache_folder_name: str,
-        summary_tree_clustering_strategy: str = "document",
-        proposition_extractor: PropositionExtractor | None = None,
+        summary_tree_clustering_strategy: str,
+        use_hyde_dense: bool,
+        proposition_extractor: PropositionExtractor | None,
     ):
         self.llm = llm_mistral_medium()
         self.tokenizer = tokenizer_mistral_7b()
@@ -160,6 +161,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         )
         self.strategy = summary_tree_clustering_strategy
         self.retriever = None  # type: ignore
+        self.use_hyde = use_hyde_dense
         self.proposition_extractor = proposition_extractor
         # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
         self._leaf_to_parent: dict[str, str] = {}
@@ -187,6 +189,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             appearance_count=self.database.entity_graph.appearance_count,  # type: ignore
             nlp=self.database.nlp,
             tokenizer=self.tokenizer,
+            use_hyde=self.use_hyde,
         )
 
     def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
@@ -203,6 +206,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
 
         """
         if self.proposition_extractor is not None:
+            overlap = 0  # No overlap if propositions
             self._leaf_to_parent.clear()
             proposition_chunks: list[Chunk] = []
             leaf_index = 0

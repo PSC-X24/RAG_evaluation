@@ -140,6 +140,7 @@ class Retriever:
         appearance_count: dict[str, int],
         nlp: Extractor,
         tokenizer: AutoTokenizer,
+        use_hyde: bool,
         **kwargs,
     ) -> None:
         """Initialize the Retriever with the given parameters.
@@ -150,6 +151,7 @@ class Retriever:
             index: Noun to chunks index.
             appearance_count: Appearance count of the entities in the chunks.
             nlp: Extractor class.
+            use_hyde: Whether to use HyDE for retrieval.
             **kwargs: Additional keyword arguments for configuration.
 
         """
@@ -161,6 +163,7 @@ class Retriever:
         # get the inverse index, i.e., chunk_id to noun index.
         self.inverse_index = self.get_inverse_index()
         self.nlp = nlp
+        self.use_hyde = use_hyde
         # set up the parameters.
         self.device = kwargs.get("device", "cuda:0")
         self.merge_num = kwargs.get("merge_num", 5)
@@ -381,10 +384,21 @@ class Retriever:
         neighbor_nodes = self.merge_keys(init_chunk_ids)
         return neighbor_nodes
 
+    def faiss_query(self, query, top_k):
+        if self.use_hyde:
+            from src.extensions.HyDE import HyDE
+
+            query_rewriter = HyDE()
+            queries = query_rewriter.augment(query)
+            queries_embed = self.embedder.encode(queries)
+            query_embed = np.mean(queries_embed, axis=0).reshape(1, -1)
+        else:
+            query_embed = self.embedder.encode(query).reshape(1, -1)
+        return self.faiss_index.search(query_embed, k=top_k)
+
     def dense_retrieval(self, query, k):
         # using dense retrieval to get the chunks.
-        query_embed = self.embedder.encode(query).reshape(1, -1)  # need (1, -1) for faiss.
-        _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=k)  # type: ignore
+        _, condidate_chunks_indexs = self.faiss_query(query, k)  # type: ignore
         # the normal faiss index return the (1, k) shape. squeeze it to (k,).
         condidate_chunks_indexs = condidate_chunks_indexs[0]
         condidate_chunk_ids = [self.collapse_tree_ids[i] for i in condidate_chunks_indexs]
@@ -521,9 +535,14 @@ class Retriever:
         # Rebuild the result mapping entity_key -> chunk ids.
         for id in filtered_chunk_ids:
             if id.startswith("leaf_"):
+                # Map leaf ids to entity keys; if no entity matches, keep it under a fallback key.
+                matched = False
                 for entity in entities:
                     if entity in self.inverse_index.get(id, []):
                         filtered_res.setdefault(entity, []).append(id)
+                        matched = True
+                if not matched:
+                    filtered_res.setdefault("", []).append(id)
             else:
                 filtered_res.setdefault("__summary__", []).append(id)
 
@@ -599,9 +618,10 @@ class Retriever:
                 print(
                     f"Not enough chunks retrieved from local retrieval; {chunk_count} < {top_k}, using occurrence ranking."
                 )
-            query_embed = self.embedder.encode(query).reshape(1, -1)
             # retrieve the top 2 k chunks.
-            _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=top_k * 2 - chunk_count)  # type: ignore #2*top_k - chunk_count because we might remove up to chunk_count chunks to avoid duplicates
+            _, condidate_chunks_indexs = self.faiss_query(
+                query, top_k=top_k * 2 - chunk_count
+            )  # 2*top_k - chunk_count because we might remove up to chunk_count chunks to avoid duplicates
             condidate_chunks_indexs = condidate_chunks_indexs[0]
             condidate_chunk_ids = [self.collapse_tree_ids[i] for i in condidate_chunks_indexs]
             # Remove duplicates between local_res and condidate_chunk_ids

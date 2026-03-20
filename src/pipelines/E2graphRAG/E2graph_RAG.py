@@ -24,12 +24,14 @@ class E2GraphRAG(RAG):
         self,
         cache_folder_name: str,
         summary_tree_clustering_strategy: str = "document",
+        use_hyde_dense: bool = False,
         proposition_extractor: PropositionExtractor | None = None,
     ) -> None:
         chunker = BaselineChunker()
         indexer = E2GraphIndexerRetriever(
             cache_folder_name=cache_folder_name,
             summary_tree_clustering_strategy=summary_tree_clustering_strategy,
+            use_hyde_dense=use_hyde_dense,
             proposition_extractor=proposition_extractor,
         )
         inference = MistralInference()
