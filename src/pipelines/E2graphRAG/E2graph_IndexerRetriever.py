@@ -163,6 +163,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.retriever = None  # type: ignore
         self.use_hyde = use_hyde_dense
         self.proposition_extractor = proposition_extractor
+        self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
         # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
         self._leaf_to_parent: dict[str, str] = {}
 
@@ -190,6 +191,8 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             nlp=self.database.nlp,
             tokenizer=self.tokenizer,
             use_hyde=self.use_hyde,
+            cache_folder=self.cache_folder,
+            use_cache=self.use_cache,
         )
 
     def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
@@ -230,6 +233,8 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             chunks_to_index = proposition_chunks
         else:
             chunks_to_index = chunks
+
+        self.use_cache = authorize_cache_recycling
 
         text_chunks = [chunk.content for chunk in chunks_to_index]
 

@@ -115,6 +115,7 @@ Methods (input -> output):
         4. Chunks are formatted into Chunk objects via format_res.
 """
 
+import os
 from collections import defaultdict
 from copy import deepcopy
 
@@ -141,6 +142,8 @@ class Retriever:
         nlp: Extractor,
         tokenizer: AutoTokenizer,
         use_hyde: bool,
+        cache_folder: str | None = None,
+        use_cache: bool = False,
         **kwargs,
     ) -> None:
         """Initialize the Retriever with the given parameters.
@@ -164,6 +167,8 @@ class Retriever:
         self.inverse_index = self.get_inverse_index()
         self.nlp = nlp
         self.use_hyde = use_hyde
+        self.cache_folder = cache_folder
+        self.use_cache = use_cache
         # set up the parameters.
         self.device = kwargs.get("device", "cuda:0")
         self.merge_num = kwargs.get("merge_num", 5)
@@ -254,12 +259,29 @@ class Retriever:
         # build the faiss index.
         # only used when the dense retrieval is implemented.
         # return the faiss index.
+        cache_path = None
+        if self.cache_folder:
+            cache_path = os.path.join(self.cache_folder, "faiss.index")
+            if self.use_cache and os.path.exists(cache_path):
+                print("Loading FAISS index from cache...")
+                try:
+                    return faiss.read_index(cache_path)
+                except Exception as e:
+                    print(f"Failed to load FAISS index cache: {e}; rebuilding.")
+        print("Building FAISS index over the collapsed tree...")
         docs = self.collapse_tree
         doc_embeds = self.embedder.encode(docs)
         # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
         vector_database.add(doc_embeds)  # type: ignore
+        if cache_path:
+            print("Saving FAISS index to cache...")
+            os.makedirs(self.cache_folder, exist_ok=True)
+            try:
+                faiss.write_index(vector_database, cache_path)
+            except Exception as e:
+                print(f"Failed to write FAISS index cache: {e}")
         return vector_database
 
     def index_mapping(self, entities: list):
