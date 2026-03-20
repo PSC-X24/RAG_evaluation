@@ -116,6 +116,7 @@ Methods (input -> output):
 """
 
 from collections import defaultdict
+from copy import deepcopy
 
 import faiss
 import networkx as nx
@@ -471,36 +472,45 @@ class Retriever:
     def occurrence_ranking(
         self, candidate_chunk_ids: list[str], entities: list[str], top_k: int
     ) -> dict[str, list[str]]:
-        # occurrence ranking.
+        # Occurrence-based ranking: score candidates by total query-entity counts.
         assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
         # no duplicates
-        assert len(candidate_chunk_ids) == len(
-            set(candidate_chunk_ids)
-        ), "There should be no duplicate chunk ids in candidate_chunk_ids."
+        assert len(candidate_chunk_ids) == len(set(candidate_chunk_ids)), (
+            "There should be no duplicate chunk ids in candidate_chunk_ids."
+        )
         filtered_res = {}
         filtered_chunk_ids = []
         chunk_count = []
 
         for chunk_id in candidate_chunk_ids:
+            # TODO: authorize: normalize scores by total entities per chunk (and for summaries, aggregate child-normalized scores).
+
+            # Summary nodes: recurse into children to compute an entity-count score.
             if not chunk_id.startswith("leaf_"):
                 chunk_count.append(self._check_children(chunk_id, entities))
                 continue
 
+            # Leaf nodes: sum the occurrence counts for each query entity in this chunk.
             chunk_appearance_stat = self.appearance_count.get(chunk_id, {})
             this_chunk_count = 0
             for entity in entities:
+                # We count every query entity occuring in the chunk
                 this_chunk_count += chunk_appearance_stat.get(entity, 0)  # type: ignore
             chunk_count.append(this_chunk_count)
 
+        # Convert scores to array for easier masking/sorting.
         chunk_count = np.array(chunk_count)
         nonzero_indices = np.nonzero(chunk_count)[0]
 
+        # If nothing matches any query entity, fall back to the first top_k candidates.
         if len(nonzero_indices) == 0:
             return {"": candidate_chunk_ids[:top_k]}
 
+        # Sort candidates by score (descending) and keep only nonzero matches.
         argsorted_chunk_ids = np.argsort(chunk_count)[::-1]
         filtered_chunk_ids = [candidate_chunk_ids[i] for i in argsorted_chunk_ids if chunk_count[i] > 0]
 
+        # Enforce top_k results; if fewer, pad with remaining candidates.
         if len(filtered_chunk_ids) > top_k:
             filtered_chunk_ids = filtered_chunk_ids[:top_k]
         elif len(filtered_chunk_ids) < top_k:
@@ -508,6 +518,7 @@ class Retriever:
             needed = top_k - len(filtered_chunk_ids)
             filtered_chunk_ids.extend(remaining[:needed])
 
+        # Rebuild the result mapping entity_key -> chunk ids.
         for id in filtered_chunk_ids:
             if id.startswith("leaf_"):
                 for entity in entities:
@@ -516,13 +527,15 @@ class Retriever:
             else:
                 filtered_res.setdefault("__summary__", []).append(id)
 
+        # Sanity check: every chosen id must appear in the rebuilt mapping.
         included_ids = set()
         for chunk_ids in filtered_res.values():
             included_ids.update(chunk_ids)
-        assert set(filtered_chunk_ids).issubset(
-            included_ids
-        ), "filtered_res is missing some ids from filtered_chunk_ids."
+        assert set(filtered_chunk_ids).issubset(included_ids), (
+            "filtered_res is missing some ids from filtered_chunk_ids."
+        )
 
+        # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)
         # print(f"chunks kept after occurrence ranking: {filtered_res}")
         return filtered_res
@@ -543,7 +556,7 @@ class Retriever:
         if kwargs.get("debug", True):
             print(f"Extracted entities in the query: {entities}")
 
-        if len(entities) == 0 :
+        if len(entities) == 0:
             if kwargs.get("debug", True):
                 print("No entities detected, using dense retrieval.")
             chunk_ids = self.dense_retrieval(query, top_k)
@@ -596,6 +609,7 @@ class Retriever:
             for chunk_ids in local_res.values():
                 local_ids.update(chunk_ids)
             condidate_chunk_ids = [chunk_id for chunk_id in condidate_chunk_ids if chunk_id not in local_ids]
+            # we do some occurrence ranking to select the best chunks from the candidates, and merge them with the local result.
             filtered_chunk_ids = self.occurrence_ranking(condidate_chunk_ids, entities, top_k - chunk_count)
             # return the entity_entityB: [chunk_id1, chunk_id2, ...]
             res_str_local: list[Chunk] = self.format_res(local_res, query_method_used="Local Retrieval")
@@ -622,9 +636,7 @@ class Retriever:
             return result
 
         while chunk_count > top_k:
-            prev_local_res = {
-                i: [j for j in local_res[i]] for i in local_res
-            }  # TODO: si ça bug, remettre la deep copy ici
+            prev_local_res = deepcopy(local_res)
             # if the chunk count is larger than the max chunk setting
             # then change the setting, increase the min count and decrease the shortest path k.
             shortest_path_k -= 1

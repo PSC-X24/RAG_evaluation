@@ -8,6 +8,7 @@ mistralai
 dotenv
 huggingface_hub
 nltk
+copy
 faiss_cpu==1.9.0.post1
 matplotlib==3.10.3
 networkx==3.2.1
