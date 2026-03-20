@@ -540,7 +540,10 @@ class Retriever:
         shortest_path_k = kwargs.get("shortest_path_k", 4)
 
         # step 2.1: short circuit, if there is no entity, then return the naive dense retrieval.
-        if len(entities) == 0:
+        if kwargs.get("debug", True):
+            print(f"Extracted entities in the query: {entities}")
+
+        if len(entities) == 0 :
             if kwargs.get("debug", True):
                 print("No entities detected, using dense retrieval.")
             chunk_ids = self.dense_retrieval(query, top_k)

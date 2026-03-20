@@ -9,10 +9,10 @@ if __name__ == "__main__":
     rag = E2GraphRAG(summary_tree_clustering_strategy="entity-normalized")
 
     documents = load_documents_from_dataset("paulgrahamQA")
-    rag.initialize_from_documents(documents, authorize_cache_recycling=False)
+    rag.initialize_from_documents(documents, authorize_cache_recycling=True)
     # Fake test of the RAG on a custom prompt:
     # question = "What is the main idea of the essay 'Hackers and Painters' by Paul Graham?"
-    question = "What jobs did Paul Graham have in the past?"
+    question = "why?"
     chunks = rag.retrieved_chunks_for_prompt(question, top_k=5)
     for i, chunk in enumerate(chunks):
         print(f"--- Retrieved Chunk {i + 1} ---")

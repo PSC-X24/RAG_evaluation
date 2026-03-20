@@ -63,14 +63,13 @@ from itertools import combinations
 
 import matplotlib.pyplot as plt
 import networkx as nx
-import nltk
+
+# import nltk
 import spacy
 import torch
 from transformers import AutoTokenizer, pipeline
 
 from src.pipelines.E2graphRAG import cache_folder
-
-nltk.download("punkt_tab")
 
 # Get logger for this module
 logger = logging.getLogger(__name__)
@@ -298,8 +297,9 @@ class BERTExtractor(Extractor):
                     all_terms.add(token["word"].strip())
 
         noun_pairs = {}
-        sentences = nltk.sent_tokenize(text)  # 使用原始文本进行句子分割
-
+        raise NotImplementedError("nltk support removed for faster code removed BERT support")  #
+        # sentences = nltk.sent_tokenize(text)
+        sentences = []
         for sentence in sentences:
             sentence_terms = set()
             for term in all_terms:
