@@ -6,7 +6,7 @@ from src.extensions.Propositions import PropositionExtractor
 from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
 
 if __name__ == "__main__":
-    rag = E2GraphRAG(summary_tree_clustering_strategy="entity-normalized")
+    rag = E2GraphRAG(cache_folder_name="cache_E2graph_RAG_main", summary_tree_clustering_strategy="entity-normalized")
 
     documents = load_documents_from_dataset("paulgrahamQA")
     rag.initialize_from_documents(documents, authorize_cache_recycling=True)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -8,17 +9,13 @@ from transformers import AutoTokenizer, Pipeline
 
 from src.architecture.Chunking import Chunk
 from src.architecture.IndexRetrieve import Database, IndexerRetriever
+from src.extensions.Propositions import PropositionExtractor
 from src.pipelines.baselineChunker import BaselineChunker
 from src.pipelines.E2graphRAG.build_summary_tree import build_tree, visualize_summary_tree
 from src.pipelines.E2graphRAG.extract_graph import SpacyExtractor, extract_graph
 from src.pipelines.E2graphRAG.query import Retriever
 from src.pipelines.llm import llm_mistral_medium
 from src.pipelines.tokenizer import tokenizer_mistral_7b
-
-try:
-    from src.extensions.Propositions import PropositionExtractor
-except ImportError:
-    PropositionExtractor = None  # type: ignore[assignment,misc]
 
 
 class SummaryTree(Database):
@@ -36,12 +33,20 @@ class SummaryTree(Database):
         overlap: int,
         merge_num: int,
         strategy: str,
+        cache_folder: str,
         recycle_cache=False,
     ):
         """Build the summary tree from the text chunks."""
         print("Building summary tree...")
         result, execution_time = build_tree(
-            text_chunks, llm, tokenizer, overlap, merge_num, strategy=strategy, recycle_cache=recycle_cache
+            text_chunks,
+            llm,
+            tokenizer,
+            overlap,
+            merge_num,
+            strategy=strategy,
+            recycle_cache=recycle_cache,
+            cache_folder=cache_folder,
         )
         self.tree = result  # type: ignore
 
@@ -66,10 +71,13 @@ class EntityGraph(Database):
     def build_graph(
         self,
         text_chunks: list[str],
+        cache_folder: str,
         nlp=SpacyExtractor(),
         use_cache: bool = False,
     ):
-        (G, index, appearance_count), execution_time = extract_graph(text=text_chunks, nlp=nlp, use_cache=use_cache)
+        (G, index, appearance_count), execution_time = extract_graph(
+            text=text_chunks, nlp=nlp, cache_folder=cache_folder, use_cache=use_cache
+        )
         self.graph = G
         self.index = index
         self.appearance_count = appearance_count
@@ -86,12 +94,13 @@ class EntityGraph(Database):
 class E2GraphDatabase(Database):
     """Combine all the databases needed for E2graph IndexerRetriever."""
 
-    def __init__(self, nlp=SpacyExtractor()):
+    def __init__(self, cache_folder: str, nlp=SpacyExtractor()):
         self.summary_tree = SummaryTree()
         self.entity_graph = EntityGraph()
         self.entity_to_leaf = {}
         self.leaf_to_entity = {}
         self.nlp = nlp
+        self.cache_folder = cache_folder
 
     def build_database(
         self,
@@ -104,9 +113,16 @@ class E2GraphDatabase(Database):
         use_cache=False,
     ):
         self.summary_tree.build_summary_tree(
-            text_chunks, llm, tokenizer, overlap, merge_num, strategy=strategy, recycle_cache=use_cache
+            text_chunks,
+            llm,
+            tokenizer,
+            overlap,
+            merge_num,
+            strategy=strategy,
+            recycle_cache=use_cache,
+            cache_folder=self.cache_folder,
         )
-        self.entity_graph.build_graph(text_chunks, nlp=self.nlp, use_cache=use_cache)
+        self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
 
@@ -132,13 +148,16 @@ class E2GraphIndexerRetriever(IndexerRetriever):
 
     def __init__(
         self,
-        database: E2GraphDatabase = E2GraphDatabase(),
+        cache_folder_name: str,
         summary_tree_clustering_strategy: str = "document",
         proposition_extractor: PropositionExtractor | None = None,
     ):
         self.llm = llm_mistral_medium()
         self.tokenizer = tokenizer_mistral_7b()
-        self.database: E2GraphDatabase = database
+        self.cache_folder = os.path.join(os.path.dirname(__file__), cache_folder_name)
+        self.database: E2GraphDatabase = E2GraphDatabase(
+            cache_folder=self.cache_folder,
+        )
         self.strategy = summary_tree_clustering_strategy
         self.retriever = None  # type: ignore
         self.proposition_extractor = proposition_extractor
@@ -323,7 +342,6 @@ if __name__ == "__main__":
         page_span=None,
     )
 
-    database = E2GraphDatabase()
-    e2graph_indexer_retriever = E2GraphIndexerRetriever(database)
+    e2graph_indexer_retriever = E2GraphIndexerRetriever("cache_E2graph_IndexerRetriever_main")
     e2graph_indexer_retriever.index(sample_text, overlap=baselineChunker.overlap())  # type: ignore
     e2graph_indexer_retriever.print_database()
