@@ -151,6 +151,7 @@ def load_documents_from_dataset(
     dataset_name: str,
     verbose: bool = True,
     target_files: set[str] | None = None,
+    use_cache: bool = False,
 ) -> list[SourceDocument]:
     """Load documents from a dataset's index.csv and process them.
 
@@ -158,6 +159,7 @@ def load_documents_from_dataset(
         dataset_name (str): Name of the dataset to load documents from.
         verbose (bool): Whether to show progress bars.
         target_files (Set[str]): Specific files to load (None = load all).
+        use_cache (bool): Whether to reuse a cached parse of the documents.
 
     Returns:
         List[SourceDocument]: Loaded documents.
@@ -183,6 +185,17 @@ def load_documents_from_dataset(
     if not index_file.exists():
         raise FileNotFoundError(f"Index file does not exist: {index_file}")
 
+    cache_path = dataset_dir / "documents_cache.json"
+
+    def _collect_file_mtimes(entries: list[dict]) -> dict[str, float]:
+        mtimes: dict[str, float] = {}
+        for entry in entries:
+            filename = entry["title"] + entry["extension"]
+            fpath = documents_dir / filename
+            if fpath.exists():
+                mtimes[filename] = fpath.stat().st_mtime
+        return mtimes
+
     # Load index.csv to get document metadata
     doc_entries = []
     try:
@@ -199,6 +212,27 @@ def load_documents_from_dataset(
     except Exception:
         return []
 
+    if use_cache and target_files is None and cache_path.exists():
+        try:
+            with open(cache_path, encoding="utf-8") as f:
+                cache = json.load(f)
+
+            print("Cache found. Validating cache against current files...")
+
+            index_mtime = index_file.stat().st_mtime
+            cached_index_mtime = cache.get("index_mtime")
+            cached_mtimes = cache.get("files_mtime", {})
+            current_mtimes = _collect_file_mtimes(doc_entries)
+
+            if cached_index_mtime == index_mtime and cached_mtimes == current_mtimes:
+                print("Cache is valid. Loading documents from cache...")
+                cached_docs = cache.get("documents", [])
+                return [SourceDocument(**doc) for doc in cached_docs]
+        except Exception:
+            pass
+
+    if use_cache:
+        print("Cache not found or invalid. Loading documents from dataset...")
     # Filter entries if target_files specified
     if target_files is not None:
         doc_entries = [entry for entry in doc_entries if entry["title"] in target_files]
@@ -288,5 +322,18 @@ def load_documents_from_dataset(
                 docs.append(doc)
         except Exception as e:
             raise ValueError(e)
+
+    if use_cache and target_files is None:
+        try:
+            print("Saving documents to cache for future reuse...")
+            cache = {
+                "index_mtime": index_file.stat().st_mtime,
+                "files_mtime": _collect_file_mtimes(doc_entries),
+                "documents": [doc.model_dump() for doc in docs],
+            }
+            with open(cache_path, "w", encoding="utf-8") as f:
+                json.dump(cache, f)
+        except Exception:
+            pass
 
     return docs

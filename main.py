@@ -14,7 +14,7 @@ if __name__ == "__main__":
         proposition_extractor=None,
     )
     print("Loading documents and initializing RAG index...")
-    documents = load_documents_from_dataset("paulgrahamQA")
+    documents = load_documents_from_dataset("paulgrahamQA", use_cache=True)
     rag.initialize_from_documents(documents, authorize_cache_recycling=True)
     # Fake test of the RAG on a custom prompt:
     # question = "What is the main idea of the essay 'Hackers and Painters' by Paul Graham?"
