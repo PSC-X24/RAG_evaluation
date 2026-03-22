@@ -262,9 +262,8 @@ class BERTExtractor(Extractor):
         all_terms = set()
         appearance_count = {}
 
-        # --- 新增的文本切分逻辑 ---
-        max_length = 480  # 设置一个保守的长度，给特殊符号留出空间
-        overlap = 50  # 设置重叠大小，以保持上下文连续性
+        max_length = 480
+        overlap = 50
 
         inputs = self.tokenizer(text, return_tensors="pt", add_special_tokens=False)
         input_ids = inputs["input_ids"][0]
