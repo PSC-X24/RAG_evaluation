@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from src.document_models import RagDataset, RagDatasetAnswer, RagDatasetAnswers
 from src.document_models.document import SourceDocument
@@ -7,6 +8,9 @@ from .Chunking import Chunk, Chunker
 from .IndexRetrieve import IndexerRetriever
 from .Inference import Inference
 from .QueryAugmenter import QueryAugmenter
+
+if TYPE_CHECKING:
+    from src.extensions.ReferenceResolver import ReferenceResolver
 
 # TODO : add function to save database
 
@@ -19,6 +23,7 @@ class RAG:
     indexer_retriever: IndexerRetriever
     inference: Inference
     query_augmenter: QueryAugmenter | None
+    reference_resolver: ReferenceResolver | None
 
     def __init__(
         self,
@@ -26,11 +31,13 @@ class RAG:
         indexer_retriever: IndexerRetriever,
         inference: Inference,
         query_augmenter: QueryAugmenter | None = None,
+        reference_resolver: ReferenceResolver | None = None,
     ):
         self.chunker = chunker
         self.indexer_retriever = indexer_retriever
         self.inference = inference
         self.query_augmenter = query_augmenter
+        self.reference_resolver = reference_resolver
 
     def augment_queries(self, query: str) -> list[str]:
         """Augment the input query by generating variations if a query augmenter is available.
@@ -129,10 +136,22 @@ class RAG:
     def initialize_from_documents(self, documents: list[SourceDocument], **kwargs):
         """Initialize the RAG system from a list of documents.
 
+        If a reference_resolver is configured, pronouns and implicit references
+        in each document's full content are resolved before chunking. This ensures
+        resolution happens with full document context.
+
         Args:
             documents: The input documents to initialize the RAG system.
 
         """
+        # Resolve references on full document text if resolver is configured
+        if self.reference_resolver is not None:
+            for doc in documents:
+                resolved_content = self.reference_resolver.resolve_references(
+                    doc.complete_content
+                )
+                doc.complete_content = resolved_content
+
         chunked_documents = self.chunker.chunk(documents)
         all_chunks = []
         for chunked_document in chunked_documents:

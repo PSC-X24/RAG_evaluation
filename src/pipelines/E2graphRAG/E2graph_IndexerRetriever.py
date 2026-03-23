@@ -139,11 +139,38 @@ class E2GraphIndexerRetriever(IndexerRetriever):
     """E2Graph indexer/retriever with optional proposition-based indexing (small-to-big).
 
     When ``proposition_extractor`` is supplied:
-    - ``index()`` rewrites each chunk into atomic propositions before building
+    - ``index()`` decomposes each chunk into atomic propositions before building
       the E2Graph database, and stores a ``leaf_id → parent_text`` mapping.
     - ``retrieve()`` transparently expands retrieved proposition leaves back to
       their full source chunk (deduplicating when several propositions share the
       same parent).
+
+    IMPORTANT: Input chunks to ``index()`` should already have pronouns and implicit
+    references resolved. This resolution must be done BEFORE chunking on the full
+    document text to maintain proper context.
+
+    Example pipeline:
+    ```python
+    from src.extensions.ReferenceResolver import ReferenceResolver
+    from src.pipelines.baselineChunker import BaselineChunker
+
+    # 1. Resolve pronouns on full document (with full context)
+    resolver = ReferenceResolver()
+    resolved_text = resolver.resolve_references(full_document_text)
+
+    # 2. Chunk the resolved text
+    chunker = BaselineChunker()
+    chunks = chunker._chunk_text(resolved_text, ...)
+
+    # 3. Index the resolved chunks
+    e2graph = E2GraphIndexerRetriever(
+        cache_folder_name="...",
+        summary_tree_clustering_strategy="...",
+        use_hyde_dense=False,
+        proposition_extractor=PropositionExtractor(),
+    )
+    e2graph.index(chunks, overlap=chunker.overlap())
+    ```
     """
 
     def __init__(
@@ -198,13 +225,17 @@ class E2GraphIndexerRetriever(IndexerRetriever):
     def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
         """Add the input chunks into its own database.
 
-        When a ``proposition_extractor`` is configured, each chunk is first
-        rewritten into atomic propositions (entity-aware).  The propositions are
-        what get indexed in E2Graph; ``_leaf_to_parent`` maps each leaf ID back
-        to its original source chunk for small-to-big expansion at retrieval time.
+        NOTE: Input chunks should already have pronouns and implicit references resolved.
+        This should be done on the full document BEFORE chunking using ReferenceResolver.
+        See the example in the docstring of E2GraphIndexerRetriever class.
+
+        When a ``proposition_extractor`` is configured, each chunk is decomposed
+        into atomic propositions (entity-aware). The propositions are what get indexed
+        in E2Graph; ``_leaf_to_parent`` maps each leaf ID back to its original source
+        chunk for small-to-big expansion at retrieval time.
 
         Args:
-            chunks: The input chunks to be indexed.
+            chunks: The input chunks to be indexed (should have references already resolved).
             overlap: The number of tokens to overlap between chunks.
 
         """
@@ -215,9 +246,8 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             leaf_index = 0
 
             # Use the NLP extractor already present in the database to extract
-            # entities from the full original chunk before generating propositions.
-            # This gives a richer entity list than extracting from short sentences,
-            # and ensures consistency with the E2Graph node vocabulary.
+            # entities from each chunk. This gives a richer entity list than extracting
+            # from short sentences, and ensures consistency with the E2Graph node vocabulary.
             nlp = self.database.nlp
 
             for chunk in chunks:

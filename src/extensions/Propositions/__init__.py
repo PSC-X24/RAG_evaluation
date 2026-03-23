@@ -1,3 +1,4 @@
-from .Proppositions import PropositionExtractor
+from .Propositions import PropositionExtractor
+from ..ReferenceResolver import ReferenceResolver
 
-__all__ = ["PropositionExtractor"]
+__all__ = ["PropositionExtractor", "ReferenceResolver"]

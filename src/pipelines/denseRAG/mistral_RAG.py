@@ -11,6 +11,8 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
 from dotenv import load_dotenv
 
 from src.architecture.RAG import RAG
@@ -19,6 +21,9 @@ from src.datasets.datasets import load_documents_from_dataset
 from src.pipelines.baselineChunker import BaselineChunker
 from src.pipelines.denseRAG.mistral_IndexerRetriever import MistralIndexerRetriever
 from src.pipelines.mistralInference import MistralInference
+
+if TYPE_CHECKING:
+    from src.extensions.ReferenceResolver import ReferenceResolver
 
 
 class MistralRAG(RAG):
@@ -30,7 +35,13 @@ class MistralRAG(RAG):
         "version": "1.0.0",
     }
 
-    def __init__(self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"):
+    def __init__(
+        self,
+        chunk_size: int = 2048,
+        top_k: int = 5,
+        model: str = "mistral-medium",
+        reference_resolver: ReferenceResolver | None = None,
+    ):
         load_dotenv()
         api_key = os.getenv("MISTRAL_API_KEY")
 
@@ -39,7 +50,7 @@ class MistralRAG(RAG):
         chunker: BaselineChunker = BaselineChunker(chunk_size=chunk_size)
         indexer: MistralIndexerRetriever = MistralIndexerRetriever(api_key=api_key, top_k=top_k)
         inference: MistralInference = MistralInference(api_key=api_key, model=model)
-        super().__init__(chunker, indexer, inference)
+        super().__init__(chunker, indexer, inference, reference_resolver=reference_resolver)
 
     # Convenience initialization from dataset ---------------------------
     # USE DIRECTLY initialize_from_documents, run "load_documents_from_dataset" outside of the RAG logic
