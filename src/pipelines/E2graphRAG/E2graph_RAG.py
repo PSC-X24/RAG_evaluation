@@ -31,6 +31,7 @@ class E2GraphRAG(RAG):
         cache_folder_name: str,
         summary_tree_clustering_strategy: str = "document",
         use_hyde_dense: bool = False,
+        use_path_retrieval: bool = False,
         proposition_extractor: PropositionExtractor | None = None,
         reference_resolver: ReferenceResolver | None = None,
     ) -> None:
@@ -39,6 +40,7 @@ class E2GraphRAG(RAG):
             cache_folder_name=cache_folder_name,
             summary_tree_clustering_strategy=summary_tree_clustering_strategy,
             use_hyde_dense=use_hyde_dense,
+            use_path_retrieval=use_path_retrieval,
             proposition_extractor=proposition_extractor,
         )
         inference = MistralInference()

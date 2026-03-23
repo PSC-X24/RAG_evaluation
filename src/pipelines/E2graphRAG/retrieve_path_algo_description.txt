@@ -1,4 +1,4 @@
-Path-based local retrieval algorithm (entity graph)
+Path-based local retrieval algorithm (entity graph) -- implemented version
 
 1) Clarify what the graph represents
 - Graph edges are global, not per-chunk. Each edge (A,B) exists if A and B co-occur in at least one sentence across the corpus.
@@ -16,22 +16,22 @@ Inputs:
 
 For each unordered pair (e_i, e_j) in E:
 	- If either node is missing in G, skip or fall back later.
-	- Enumerate candidate paths up to length L.
-	  Use bounded k-shortest paths or BFS with pruning; keep at most P paths per pair.
+	- Enumerate candidate paths up to length L (edge count).
+	  Uses NetworkX shortest_simple_paths; take the first P paths whose edge length <= L.
 	- For each candidate path, derive a minimal chunk set that “realizes” the path:
 		For each edge (u,v) along the path:
 			edge_chunks = index[u] ∩ index[v]
 			if edge_chunks empty: discard this path (no chunk evidence for this edge)
 			pick a representative chunk for this edge:
 				score_edge_chunk(c) = appearance_count[c][u] + appearance_count[c][v]
-				select the max-scoring chunk (ties: prefer shorter/earlier leaf id)
+				select the max-scoring chunk (ties: prefer smaller leaf id)
 			add selected chunk to path_chunks
 		path_chunks is the union of selected edge chunks (size <= path length)
 
 3) Path scoring (before selection)
 Compute a base score for each path:
-	- edge_weight_score = sum( w(u,v) for edges in path )
-	- length_penalty = 1 / (len(path) ** alpha)
+	- edge_weight_score = sum( w(u,v) for edges in path ), using weight=1.0 if missing
+	- length_penalty = 1 / (edge_count ** alpha)
 	- chunk_support = sum( score_edge_chunk(selected for each edge) )
 	base_score = edge_weight_score * length_penalty + beta * chunk_support
 
@@ -59,16 +59,19 @@ Rescore rationale:
 - The pair bonus forces diversity across entity pairs when possible.
 
 5) Final chunk list
-- Return selected_chunks (optionally ordered by:
-	1) path selection order,
-	2) within-path edge order,
-	3) local leaf id order
-  )
+- Return chunks grouped by entity-pair key (sorted pair joined by "_").
+- Within each key, chunks are ordered by within-path edge order; duplicate chunks per key are skipped.
+- Finally, keys are merged using merge_keys (same as legacy) to fuse keys that share chunks.
 
-6) Fallbacks
-- If not enough paths with chunk evidence, fill remaining slots by:
+6) Fallbacks (query-level wiring)
+- If not enough chunks from path retrieval, fill remaining slots by:
 	a) dense retrieval
 	b) occurrence_ranking over remaining dense candidates
+- If path retrieval returns more than top_k (rare), entityaware_filter is applied on the path result.
+
+7) Toggle
+- This path retrieval is used only when use_path_retrieval=True in the E2Graph stack.
+- If False, the original shortest-path local retrieval behavior is unchanged.
 
 Notes
 - This keeps cost low (bounded paths, per-pair path budget).

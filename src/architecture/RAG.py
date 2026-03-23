@@ -1,18 +1,13 @@
 from datetime import datetime
-from typing import TYPE_CHECKING
 
 from src.document_models import RagDataset, RagDatasetAnswer, RagDatasetAnswers
 from src.document_models.document import SourceDocument
+from src.extensions.ReferenceResolver import ReferenceResolver
 
 from .Chunking import Chunk, Chunker
 from .IndexRetrieve import IndexerRetriever
 from .Inference import Inference
 from .QueryAugmenter import QueryAugmenter
-
-if TYPE_CHECKING:
-    from src.extensions.ReferenceResolver import ReferenceResolver
-
-# TODO : add function to save database
 
 
 class RAG:
