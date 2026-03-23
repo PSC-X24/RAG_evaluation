@@ -57,8 +57,8 @@ class Graph:
         return C_evidence
 
     # Backwards-compatible aliases (preserve existing callers)
-    add_chunk_to_G = add_chunk_to_g 
-    construct_C_evidence = construct_c_evidence 
+    add_chunk_to_g_alias = add_chunk_to_g
+    construct_c_evidence_alias = construct_c_evidence
 
     def save_graph_to_json(self, folder_path: str) -> None:
         """
