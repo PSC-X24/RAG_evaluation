@@ -11,7 +11,7 @@ import os
 import time
 
 from dotenv import load_dotenv
-from mistralai import Mistral
+from mistralai.client import Mistral
 
 from src.classes import RateLimiter
 
@@ -43,9 +43,7 @@ class ReferenceResolver:
         max_calls_per_second: float = 0.5,
     ) -> None:
         if not api_key:
-            raise ValueError(
-                "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
-            )
+            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
         self.client = Mistral(api_key=api_key)
         self.model = model
         self.max_retries = max_retries
@@ -91,9 +89,7 @@ class ReferenceResolver:
                 if is_rate_limited and attempt < self.max_retries:
                     time.sleep(2 ** (attempt - 1))
                     continue
-                print(
-                    f"ReferenceResolver error (attempt {attempt}/{self.max_retries}): {exc}"
-                )
+                print(f"ReferenceResolver error (attempt {attempt}/{self.max_retries}): {exc}")
                 if attempt == self.max_retries:
                     return ""
         return ""

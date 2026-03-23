@@ -2,7 +2,6 @@
 
 
 from src.datasets.datasets import load_documents_from_dataset
-from src.extensions.Propositions import PropositionExtractor
 from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
 
 if __name__ == "__main__":

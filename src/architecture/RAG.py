@@ -147,9 +147,7 @@ class RAG:
         # Resolve references on full document text if resolver is configured
         if self.reference_resolver is not None:
             for doc in documents:
-                resolved_content = self.reference_resolver.resolve_references(
-                    doc.complete_content
-                )
+                resolved_content = self.reference_resolver.resolve_references(doc.complete_content)
                 doc.complete_content = resolved_content
 
         chunked_documents = self.chunker.chunk(documents)
