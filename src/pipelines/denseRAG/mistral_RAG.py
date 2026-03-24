@@ -22,7 +22,7 @@ from src.pipelines.denseRAG.mistral_IndexerRetriever import MistralIndexerRetrie
 from src.pipelines.mistralInference import MistralInference
 
 if TYPE_CHECKING:
-    from src.extensions.ReferenceResolver import ReferenceResolver
+    pass
 
 
 class MistralRAG(RAG):
@@ -39,7 +39,6 @@ class MistralRAG(RAG):
         chunk_size: int = 2048,
         top_k: int = 5,
         model: str = "mistral-medium",
-        reference_resolver: ReferenceResolver | None = None,
     ):
         load_dotenv()
         api_key = os.getenv("MISTRAL_API_KEY")
@@ -49,7 +48,7 @@ class MistralRAG(RAG):
         chunker: BaselineChunker = BaselineChunker(chunk_size=chunk_size)
         indexer: MistralIndexerRetriever = MistralIndexerRetriever(api_key=api_key, top_k=top_k)
         inference: MistralInference = MistralInference(api_key=api_key, model=model)
-        super().__init__(chunker, indexer, inference, reference_resolver=reference_resolver)
+        super().__init__(chunker, indexer, inference)
 
     # Convenience initialization from dataset ---------------------------
     # USE DIRECTLY initialize_from_documents, run "load_documents_from_dataset" outside of the RAG logic
