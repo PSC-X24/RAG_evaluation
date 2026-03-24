@@ -21,7 +21,7 @@ if __name__ == "__main__":
     rag.initialize_from_documents(documents, authorize_cache_recycling=True)
     # Fake test of the RAG on a custom prompt:
     # question = "What is the main idea of the essay 'Hackers and Painters' by Paul Graham?"
-    question = "What is Paul Graham's job?"
+    question = "What is Paul Graham's job? I was wondering if he is a book writer or a painter, or a programmer?"
     chunks = rag.retrieved_chunks_for_prompt(question, top_k=5)
     i = 1
     for j, chunk in enumerate(chunks):

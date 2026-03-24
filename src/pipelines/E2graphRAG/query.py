@@ -402,11 +402,35 @@ class Retriever:
         top_k: int,
         max_path_len: int = 4,
         paths_per_pair: int = 2,
-        alpha: float = 1.0,
+        alpha: float = 1.2,
         beta: float = 0.1,
-        gamma: float = 0.1,
+        gamma: float = 1.0,
         debug: bool = True,
     ) -> dict[str, list[str]]:
+        """Path-based local retrieval using edge-evidence chunks.
+
+                Hyperparameters:
+                - ``max_path_len``: Maximum edge length for candidate paths (L). Paths longer than
+                    this are discarded.
+                - ``paths_per_pair``: Maximum number of shortest paths enumerated per entity pair (P).
+                - ``alpha``: Length penalty exponent. Score uses $1 / (edge_count^{\alpha})$.
+                - ``beta``: Weight for chunk-support in the base score.
+                - ``gamma``: Pair diversity bonus added when the pair is not yet selected.
+                - ``chunk_support``: Sum of per-edge chunk scores, where each edge score is
+                    $appearance\\_count[chunk][u] + appearance\\_count[chunk][v]$ for the selected
+                    chunk representing edge $(u, v)$.
+
+        Steps:
+        1) Enumerate up to ``paths_per_pair`` shortest simple paths per entity pair
+            with edge length <= ``max_path_len``.
+        2) For each path, select one chunk per edge from index intersections;
+            discard paths with any edge lacking evidence.
+        3) Score each path by edge weights and chunk support with a length penalty.
+        4) Select paths greedily by cost-adjusted score until the chunk budget is filled.
+        5) Return chunk ids grouped by entity-pair key (then merged by ``merge_keys``).
+
+        If ``debug`` is True, logs each step with truncation guards for large outputs.
+        """
         max_pairs_log = 8
         max_paths_log = 6
         max_candidates_log = 8
@@ -834,13 +858,6 @@ class Retriever:
                 debug=debug,
             )
 
-            if debug:
-                legacy_chunks = self.local_retrieval(
-                    entities,
-                    kwargs.get("shortest_path_k", 4),
-                    debug=True,
-                )
-                print(f"[PathRetrieval][Compare] local_retrieval chunks={legacy_chunks}")
         else:
             # step 2.2 (legacy): initialize the chunks by shortest-path local retrieval.
             shortest_path_k = kwargs.get("shortest_path_k", 4)
