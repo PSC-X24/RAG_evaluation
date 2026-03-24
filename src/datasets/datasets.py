@@ -2,6 +2,7 @@
 import csv
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from tqdm import tqdm
 
@@ -11,6 +12,9 @@ from src.document_models import (
     SourceDocument,
     ValidationScores,
 )
+
+if TYPE_CHECKING:
+    from src.extensions.ReferenceResolver import ReferenceResolver
 
 DATA_DIR = Path("data")
 DATASET_JSON_FILENAME = "dataset.json"
@@ -147,11 +151,37 @@ def _load_dataset_question(question_data: dict, dataset_name: str) -> RagDataset
     )
 
 
+def _resolve_document_content(
+    doc: SourceDocument,
+    reference_resolver: "ReferenceResolver | None",
+) -> SourceDocument:
+    """Resolve pronouns and references in a document using full document context.
+
+    Args:
+        doc: The source document to resolve.
+        reference_resolver: Optional resolver to apply. If None, doc is returned unchanged.
+
+    Returns:
+        The resolved document with complete_content updated. Pages_content is left unchanged
+        to preserve page boundaries for chunking strategies that may use them.
+
+    """
+    if reference_resolver is None:
+        return doc
+
+    # Resolve the complete_content with full document context
+    # This ensures pronouns and references are resolved correctly across the entire document
+    doc.complete_content = reference_resolver.resolve_references(doc.complete_content)
+
+    return doc
+
+
 def load_documents_from_dataset(
     dataset_name: str,
     verbose: bool = True,
     target_files: set[str] | None = None,
     use_cache: bool = False,
+    reference_resolver: "ReferenceResolver | None" = None,
 ) -> list[SourceDocument]:
     """Load documents from a dataset's index.csv and process them.
 
@@ -160,9 +190,11 @@ def load_documents_from_dataset(
         verbose (bool): Whether to show progress bars.
         target_files (Set[str]): Specific files to load (None = load all).
         use_cache (bool): Whether to reuse a cached parse of the documents.
+        reference_resolver (ReferenceResolver | None): Optional resolver to resolve pronouns
+            and references in loaded documents. If provided, resolution is applied during loading.
 
     Returns:
-        List[SourceDocument]: Loaded documents.
+        List[SourceDocument]: Loaded documents, with references resolved if resolver provided.
 
     Raises:
         FileNotFoundError: If dataset directory or index.csv doesn't exist.
@@ -227,7 +259,11 @@ def load_documents_from_dataset(
             if cached_index_mtime == index_mtime and cached_mtimes == current_mtimes:
                 print("Cache is valid. Loading documents from cache...")
                 cached_docs = cache.get("documents", [])
-                return [SourceDocument(**doc) for doc in cached_docs]
+                docs = [SourceDocument(**doc) for doc in cached_docs]
+                # Apply reference resolution if resolver is provided
+                if reference_resolver is not None:
+                    docs = [_resolve_document_content(doc, reference_resolver) for doc in docs]
+                return docs
         except Exception:
             pass
 
@@ -270,6 +306,7 @@ def load_documents_from_dataset(
                     labels=[],
                     pages_content=[content],
                 )
+                doc = _resolve_document_content(doc, reference_resolver)
                 docs.append(doc)
             elif extension.lower() == ".md":
                 with open(fpath, encoding="utf-8") as f:
@@ -283,6 +320,7 @@ def load_documents_from_dataset(
                     labels=[],
                     pages_content=[content],
                 )
+                doc = _resolve_document_content(doc, reference_resolver)
                 docs.append(doc)
             elif extension.lower() == ".pdf":
                 import pdfplumber
@@ -318,6 +356,7 @@ def load_documents_from_dataset(
                     description="",
                     labels=[],
                 )
+                doc = _resolve_document_content(doc, reference_resolver)
                 # Note: page_numbers tracking removed as it's not part of SourceDocument
                 docs.append(doc)
         except Exception as e:
