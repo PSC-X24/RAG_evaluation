@@ -25,6 +25,8 @@ class E2GraphRAG(RAG):
         cache_folder_name: str,
         summary_tree_clustering_strategy: str = "document",
         use_hyde_dense: bool = False,
+        retrieval_start: str = "local",
+        use_bm25_support_path_retrieval: bool = True,
         proposition_extractor: PropositionExtractor | None = None,
     ) -> None:
         chunker = BaselineChunker()
@@ -32,6 +34,8 @@ class E2GraphRAG(RAG):
             cache_folder_name=cache_folder_name,
             summary_tree_clustering_strategy=summary_tree_clustering_strategy,
             use_hyde_dense=use_hyde_dense,
+            retrieval_start=retrieval_start,
+            use_bm25_support_path_retrieval=use_bm25_support_path_retrieval,
             proposition_extractor=proposition_extractor,
         )
         inference = MistralInference()

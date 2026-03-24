@@ -118,6 +118,7 @@ Methods (input -> output):
 import os
 from collections import defaultdict
 from copy import deepcopy
+from itertools import combinations
 
 import faiss
 import networkx as nx
@@ -142,6 +143,8 @@ class Retriever:
         nlp: Extractor,
         tokenizer: AutoTokenizer,
         use_hyde: bool,
+        retrieval_start: str = "local",
+        use_bm25_support_path_retrieval: bool = False,
         cache_folder: str | None = None,
         use_cache: bool = False,
         **kwargs,
@@ -167,6 +170,15 @@ class Retriever:
         self.inverse_index = self.get_inverse_index()
         self.nlp = nlp
         self.use_hyde = use_hyde
+        retrieval_start = retrieval_start.lower()
+        assert retrieval_start in {
+            "path",
+            "local",
+            "occurrence",
+            "dense",
+        }, f"Invalid retrieval_start: {retrieval_start}"
+        self.retrieval_start = retrieval_start
+        self.use_bm25_support = use_bm25_support_path_retrieval
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -176,6 +188,7 @@ class Retriever:
         self.overlap = kwargs.get("overlap", 100)
         self.tokenizer = tokenizer
         self.embedder = mistral_embedder()
+        self._bm25_stats = self._compute_bm25_stats() if self.use_bm25_support else {"scale": 1.0}
         self.faiss_index = self._build_faiss_index()
 
     def __del__(self):
@@ -323,6 +336,281 @@ class Retriever:
 
         return shortest_path_pairs
 
+    def _leaf_id_sort_key(self, chunk_id: str) -> int:
+        try:
+            return int(chunk_id.split("_")[1])
+        except (IndexError, ValueError):
+            return 10**9
+
+    def _edge_weight(self, head: str, tail: str) -> float:
+        return float(self.G[head][tail].get("weight", 1.0))
+
+    def _compute_bm25_stats(self) -> dict[str, float]:
+        doc_lengths = []
+        tf_values = []
+        leaf_ids = [key for key in self.appearance_count.keys() if isinstance(key, str) and key.startswith("leaf_")]
+
+        for leaf_id in leaf_ids:
+            counts = self.appearance_count.get(leaf_id, {})
+            if not counts:
+                continue
+            length = sum(counts.values())
+            doc_lengths.append(length)
+            tf_values.extend(counts.values())
+
+        if not doc_lengths or not tf_values:
+            return {"avg_dl": 1.0, "avg_tf": 1.0, "avg_idf": 1.0, "scale": 1.0}
+
+        avg_dl = float(sum(doc_lengths)) / float(len(doc_lengths))
+        avg_tf = float(sum(tf_values)) / float(len(tf_values))
+
+        idf_values = []
+        total_docs = max(1, len(leaf_ids))
+        for term, doc_ids in self.index.items():
+            n = len(doc_ids)
+            if n == 0:
+                continue
+            idf_values.append(np.log((total_docs - n + 0.5) / (n + 0.5)))
+        avg_idf = float(sum(idf_values)) / float(len(idf_values)) if idf_values else 1.0
+
+        k1 = 1.2
+        b = 0.75
+        avg_k = k1 * ((1 - b) + b * (avg_dl / avg_dl))
+        avg_bm25 = avg_idf * ((k1 + 1) * avg_tf) / (avg_k + avg_tf)
+        scale = (avg_tf / avg_bm25) if avg_bm25 else 1.0
+
+        return {"avg_dl": avg_dl, "avg_tf": avg_tf, "avg_idf": avg_idf, "scale": scale}
+
+    def _bm25_term_score(self, term: str, chunk_id: str) -> float:
+        counts = self.appearance_count.get(chunk_id, {})
+        tf = counts.get(term, 0)
+        if tf == 0:
+            return 0.0
+
+        total_docs = len(self.appearance_count)
+        n = len(self.index.get(term, []))
+        if n == 0:
+            return 0.0
+
+        k1 = 1.2
+        b = 0.75
+        dl = sum(counts.values())
+        avdl = self._bm25_stats["avg_dl"]
+        k = k1 * ((1 - b) + b * (dl / avdl))
+        idf = np.log((total_docs - n + 0.5) / (n + 0.5))
+        return idf * ((k1 + 1) * tf) / (k + tf)
+
+    def _select_edge_chunk(self, head: str, tail: str):
+        head_chunks = set(self.index.get(head, []))
+        tail_chunks = set(self.index.get(tail, []))
+        edge_chunks = head_chunks & tail_chunks
+        if not edge_chunks:
+            return None
+
+        best_chunk = None
+        best_score = -1
+        for chunk_id in edge_chunks:
+            if self.use_bm25_support:
+                score = self._bm25_term_score(head, chunk_id) + self._bm25_term_score(tail, chunk_id)
+            else:
+                counts = self.appearance_count.get(chunk_id, {})
+                score = counts.get(head, 0) + counts.get(tail, 0)
+            if score > best_score:
+                best_score = score
+                best_chunk = chunk_id
+            elif score == best_score and best_chunk is not None:
+                if self._leaf_id_sort_key(chunk_id) < self._leaf_id_sort_key(best_chunk):
+                    best_chunk = chunk_id
+        return best_chunk, best_score
+
+    def _build_path_candidate(self, path_nodes: list[str], pair: tuple[str, str], alpha: float, beta: float):
+        path_chunks = set()
+        path_chunks_order = []
+        edge_weight_score = 0.0
+        chunk_support = 0.0
+
+        for head, tail in zip(path_nodes, path_nodes[1:]):
+            edge_weight_score += self._edge_weight(head, tail)
+            selected = self._select_edge_chunk(head, tail)
+            if selected is None:
+                return None
+            chunk_id, edge_score = selected
+            if self.use_bm25_support:
+                chunk_support += edge_score * self._bm25_stats["scale"]
+            else:
+                chunk_support += edge_score
+            if chunk_id not in path_chunks:
+                path_chunks.add(chunk_id)
+                path_chunks_order.append(chunk_id)
+
+        edge_count = max(1, len(path_nodes) - 1)
+        length_penalty = 1.0 / (edge_count**alpha)
+        base_score = edge_weight_score * length_penalty + beta * chunk_support
+        return {
+            "pair": pair,
+            "path": path_nodes,
+            "path_chunks": path_chunks,
+            "path_chunks_order": path_chunks_order,
+            "base_score": base_score,
+        }
+
+    def _enumerate_paths_for_pair(self, head: str, tail: str, max_len: int, paths_per_pair: int) -> list[list[str]]:
+        try:
+            paths = []
+            for path in nx.shortest_simple_paths(self.G, head, tail):
+                if len(path) - 1 > max_len:
+                    break
+                paths.append(path)
+                if len(paths) >= paths_per_pair:
+                    break
+            return paths
+        except (nx.NetworkXNoPath, nx.NodeNotFound):
+            return []
+
+    def path_retrieval(
+        self,
+        entities: list[str],
+        top_k: int,
+        max_path_len: int = 4,
+        paths_per_pair: int = 2,
+        alpha: float = 1.2,
+        beta: float = 0.1,
+        gamma: float = 1.0,
+        use_bm25_support: bool | None = None,
+        debug: bool = True,
+    ) -> dict[str, list[str]]:
+        """Path-based local retrieval using edge-evidence chunks.
+
+                Hyperparameters:
+                - ``max_path_len``: Maximum edge length for candidate paths (L). Paths longer than
+                    this are discarded.
+                - ``paths_per_pair``: Maximum number of shortest paths enumerated per entity pair (P).
+                - ``alpha``: Length penalty exponent. Score uses $1 / (edge_count^{\alpha})$.
+                - ``beta``: Weight for chunk-support in the base score.
+                - ``gamma``: Pair diversity bonus added when the pair is not yet selected.
+                - ``chunk_support``: Sum of per-edge scores. With BM25 enabled, uses per-edge
+                    BM25 for the two edge entities (scaled by a corpus-wide factor). Otherwise,
+                    uses raw appearance counts for the two edge entities.
+
+        Steps:
+        1) Enumerate up to ``paths_per_pair`` shortest simple paths per entity pair
+            with edge length <= ``max_path_len``.
+        2) For each path, select one chunk per edge from index intersections;
+            discard paths with any edge lacking evidence.
+        3) Score each path by edge weights and chunk support with a length penalty.
+        4) Select paths greedily by cost-adjusted score until the chunk budget is filled.
+        5) Return chunk ids grouped by entity-pair key (then merged by ``merge_keys``).
+
+        If ``debug`` is True, logs each step with truncation guards for large outputs.
+        """
+        max_pairs_log = 8
+        max_paths_log = 6
+        max_candidates_log = 8
+        max_iters_log = 6
+
+        if use_bm25_support is not None:
+            self.use_bm25_support = use_bm25_support
+            if self.use_bm25_support and "avg_dl" not in self._bm25_stats:
+                self._bm25_stats = self._compute_bm25_stats()
+
+        if debug:
+            print("[PathRetrieval][Step2] Enumerating candidate paths")
+            print(
+                f"[PathRetrieval][Step2] entities={entities} max_path_len={max_path_len} paths_per_pair={paths_per_pair}"
+            )
+        candidates = []
+        enumerated = 0
+        for head, tail in combinations(entities, 2):
+            if head not in self.G.nodes() or tail not in self.G.nodes():
+                continue
+            paths = self._enumerate_paths_for_pair(head, tail, max_path_len, paths_per_pair)
+            if debug and enumerated < max_pairs_log:
+                print(f"[PathRetrieval][Step2] pair=({head}, {tail}) paths={paths}")
+                enumerated += 1
+            for path in paths:
+                candidate = self._build_path_candidate(path, (head, tail), alpha, beta)
+                if candidate is not None:
+                    candidates.append(candidate)
+
+        if debug and enumerated >= max_pairs_log:
+            print("[PathRetrieval][Step2] pair listing truncated")
+
+        if not candidates:
+            if debug:
+                print("[PathRetrieval][Step2] No candidate paths with chunk evidence")
+            return {}
+
+        if debug:
+            print(f"[PathRetrieval][Step3] candidates={len(candidates)}")
+            for i, candidate in enumerate(candidates[:max_candidates_log]):
+                print(
+                    "[PathRetrieval][Step3] "
+                    f"{i}: pair={candidate['pair']} path={candidate['path']} "
+                    f"chunks={list(candidate['path_chunks_order'])} base_score={candidate['base_score']:.4f}"
+                )
+            if len(candidates) > max_candidates_log:
+                print("[PathRetrieval][Step3] candidate listing truncated")
+
+        selected_chunks = set()
+        selected_pairs = set()
+        selected_candidates = []
+        remaining_budget = top_k
+        iteration = 0
+
+        while remaining_budget > 0:
+            best_candidate = None
+            best_score = None
+            for candidate in candidates:
+                new_chunks = candidate["path_chunks"] - selected_chunks
+                if not new_chunks:
+                    continue
+                cost = len(new_chunks)
+                pair_bonus = gamma if candidate["pair"] not in selected_pairs else 0.0
+                score = (candidate["base_score"] + pair_bonus) / max(1, cost)
+                if best_candidate is None or score > best_score:
+                    best_candidate = candidate
+                    best_score = score
+
+            if best_candidate is None:
+                break
+
+            new_chunks = best_candidate["path_chunks"] - selected_chunks
+            selected_chunks.update(new_chunks)
+            selected_pairs.add(best_candidate["pair"])
+            selected_candidates.append(best_candidate)
+            remaining_budget -= len(new_chunks)
+
+            if debug and iteration < max_iters_log:
+                print(
+                    "[PathRetrieval][Step4] "
+                    f"iter={iteration} chose pair={best_candidate['pair']} path={best_candidate['path']} "
+                    f"new_chunks={list(new_chunks)} remaining_budget={remaining_budget}"
+                )
+            iteration += 1
+
+        if debug and iteration >= max_iters_log:
+            print("[PathRetrieval][Step4] iteration logging truncated")
+
+        if not selected_chunks:
+            if debug:
+                print("[PathRetrieval][Step4] No selected chunks after budgeted selection")
+            return {}
+
+        result: dict[str, list[str]] = {}
+        seen_by_key = defaultdict(set)
+        for candidate in selected_candidates:
+            key = "_".join(sorted(candidate["pair"]))
+            for chunk_id in candidate["path_chunks_order"]:
+                if chunk_id not in seen_by_key[key]:
+                    result.setdefault(key, []).append(chunk_id)
+                    seen_by_key[key].add(chunk_id)
+
+        if debug:
+            print(f"[PathRetrieval][Step5] selected_pairs={list(selected_pairs)}")
+            print(f"[PathRetrieval][Step5] result (pre-merge)={result}")
+
+        return self.merge_keys(result)
+
     def merge_keys(self, neighbor_nodes: dict[str, list[str]]) -> dict[str, list[str]]:
         # merge the nodes with different keys.
         # return with the same format.
@@ -395,15 +683,30 @@ class Retriever:
                 )
         return res_str
 
-    def local_retrieval(self, entities: list[str], shortest_path_k: int = 4) -> dict[str, list[str]]:
+    def local_retrieval(
+        self,
+        entities: list[str],
+        shortest_path_k: int = 4,
+        debug: bool = True,
+    ) -> dict[str, list[str]]:
+        if debug:
+            print("[LocalRetrieval][Step2] graph_filter")
+            print(f"[LocalRetrieval][Step2] entities={entities} shortest_path_k={shortest_path_k}")
+
         # initialize by shortest path
         shortest_path = self.graph_filter(entities, shortest_path_k)
         # it returns the list of pairs existing shortest path shorter than k.
+        if debug:
+            print(f"[LocalRetrieval][Step2] shortest_path_pairs={shortest_path}")
 
         # initialize the chunks.
         init_chunk_ids = self.index_mapping(shortest_path)
+        if debug:
+            print(f"[LocalRetrieval][Step3] index_mapping={init_chunk_ids}")
 
         neighbor_nodes = self.merge_keys(init_chunk_ids)
+        if debug:
+            print(f"[LocalRetrieval][Step4] merged_chunks={neighbor_nodes}")
         return neighbor_nodes
 
     def faiss_query(self, query, top_k):
@@ -511,9 +814,9 @@ class Retriever:
         # Occurrence-based ranking: score candidates by total query-entity counts.
         assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
         # no duplicates
-        assert len(candidate_chunk_ids) == len(set(candidate_chunk_ids)), (
-            "There should be no duplicate chunk ids in candidate_chunk_ids."
-        )
+        assert len(candidate_chunk_ids) == len(
+            set(candidate_chunk_ids)
+        ), "There should be no duplicate chunk ids in candidate_chunk_ids."
         filtered_res = {}
         filtered_chunk_ids = []
         chunk_count = []
@@ -572,9 +875,9 @@ class Retriever:
         included_ids = set()
         for chunk_ids in filtered_res.values():
             included_ids.update(chunk_ids)
-        assert set(filtered_chunk_ids).issubset(included_ids), (
-            "filtered_res is missing some ids from filtered_chunk_ids."
-        )
+        assert set(filtered_chunk_ids).issubset(
+            included_ids
+        ), "filtered_res is missing some ids from filtered_chunk_ids."
 
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)
@@ -582,27 +885,37 @@ class Retriever:
         return filtered_res
 
     def query(self, query, **kwargs):
+        debug = kwargs.get("debug", True)
         # New field: top_k
         top_k = kwargs.get("max_chunk_setting", 25)
 
+        retrieval_start = kwargs.get("retrieval_start", self.retrieval_start).lower()
+        assert retrieval_start in {
+            "path",
+            "local",
+            "occurrence",
+            "dense",
+        }, f"Invalid retrieval_start: {retrieval_start}"
         # step 1: extract the Entities from the query.
         # reuse the naive_extract_graph function, which is used in the graph building process.
         entities = self.nlp.naive_extract_graph(query.split("\n")[0])
         entities = entities["nouns"]
 
-        # step 2.0: set up the parameters.
-        shortest_path_k = kwargs.get("shortest_path_k", 4)
-
         # step 2.1: short circuit, if there is no entity, then return the naive dense retrieval.
-        if kwargs.get("debug", True):
+        if debug:
             print(f"Extracted entities in the query: {entities}")
+            print(f"Retrieval start: {retrieval_start}")
+
+        if retrieval_start == "dense":
+            # we don't use entities
+            entities = []
 
         if len(entities) == 0:
-            if kwargs.get("debug", True):
+            if debug:
                 print("No entities detected, using dense retrieval.")
             chunk_ids = self.dense_retrieval(query, top_k)
             result = {"chunks": self.format_res(chunk_ids, query_method_used="Dense Retrieval")}
-            if kwargs.get("debug", True):
+            if debug:
                 supplement_info = self._build_supplement_info(
                     chunk_ids,
                     entities,
@@ -615,8 +928,39 @@ class Retriever:
                 result["retrieval_type"] = "Global Search"  # type: ignore
             return result
 
-        # step 2.2: initialize the chunks by wasd method.
-        local_res = self.local_retrieval(entities, shortest_path_k)
+        use_path = retrieval_start == "path"
+        if retrieval_start == "occurrence":
+            if debug:
+                print("Starting from occurrence ranking (skipping local/path retrieval).")
+            local_res = {}
+            shortest_path_k = kwargs.get("shortest_path_k", 4)
+        elif use_path:
+            # step 2.2 (path): initialize the chunks by path-based retrieval.
+            path_max_len = kwargs.get("path_max_len", 4)
+            paths_per_pair = kwargs.get("paths_per_pair", 2)
+            path_alpha = kwargs.get("path_alpha", 1.0)
+            path_beta = kwargs.get("path_beta", 0.1)
+            path_gamma = kwargs.get("path_gamma", 0.1)
+            use_bm25_support = kwargs.get("use_bm25_support", None)
+
+            local_res = self.path_retrieval(
+                entities,
+                top_k,
+                max_path_len=path_max_len,
+                paths_per_pair=paths_per_pair,
+                alpha=path_alpha,
+                beta=path_beta,
+                gamma=path_gamma,
+                use_bm25_support=use_bm25_support,
+                debug=debug,
+            )
+
+        elif retrieval_start == "local":
+            # step 2.2 (legacy): initialize the chunks by shortest-path local retrieval.
+            shortest_path_k = kwargs.get("shortest_path_k", 4)
+            local_res = self.local_retrieval(entities, shortest_path_k, debug=debug)
+        else:
+            raise ValueError(f"Invalid retrieval_start: {retrieval_start}, not caught by the earlier assertion???")
 
         # step 2.2: check the result.
         # if the chunk count is larger than the max chunk setting, then change the setting, decrease the shortest path k, until the chunk count is less than the max chunk setting.
@@ -625,18 +969,24 @@ class Retriever:
         chunk_count = self._count_chunks(local_res)
         # record the chunk count history, for debug.
         chunk_counts_history = []
-        chunk_counts_history.append((shortest_path_k, chunk_count))
-
-        if kwargs.get("debug", True):
-            print(
-                f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}, between entities: {local_res.keys()}"
-            )
+        if use_path:
+            chunk_counts_history.append((path_max_len, chunk_count))
+            if debug:
+                print(
+                    f"Initial chunk count from path retrieval: {chunk_count}, with max_path_len: {path_max_len}, between entities: {local_res.keys()}"
+                )
+        else:
+            chunk_counts_history.append((shortest_path_k, chunk_count))
+            if debug:
+                print(
+                    f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}, between entities: {local_res.keys()}"
+                )
 
         # if the chunk count is not enough, complete by occurrence ranking.
         if chunk_count < top_k:
             # New case: if we don't have enough with the initial shortest_path_k, we have to find new chunks to reach exactly top_k
-            # If we have fewer, we actually also occurence rank:
-            if kwargs.get("debug", True):
+            # If we have fewer, we actually also occurrence rank:
+            if debug:
                 print(
                     f"Not enough chunks retrieved from local retrieval; {chunk_count} < {top_k}, using occurrence ranking."
                 )
@@ -654,11 +1004,16 @@ class Retriever:
             # we do some occurrence ranking to select the best chunks from the candidates, and merge them with the local result.
             filtered_chunk_ids = self.occurrence_ranking(condidate_chunk_ids, entities, top_k - chunk_count)
             # return the entity_entityB: [chunk_id1, chunk_id2, ...]
-            res_str_local: list[Chunk] = self.format_res(local_res, query_method_used="Local Retrieval")
-            res_str_occurence: list[Chunk] = self.format_res(filtered_chunk_ids, query_method_used="Occurrence Ranking")
+            res_str_local: list[Chunk] = self.format_res(
+                local_res,
+                query_method_used="Path Retrieval" if use_path else "Local Retrieval",
+            )
+            res_str_occurrence: list[Chunk] = self.format_res(
+                filtered_chunk_ids, query_method_used="Occurrence Ranking"
+            )
 
-            result = {"chunks": res_str_local + res_str_occurence}
-            if kwargs.get("debug", True):
+            result = {"chunks": res_str_local + res_str_occurrence}
+            if debug:
                 combined = {key: list(value) for key, value in local_res.items()}
                 for key, value in filtered_chunk_ids.items():
                     combined.setdefault(key, []).extend(value)
@@ -672,20 +1027,26 @@ class Retriever:
                     chunk_counts_history,
                 )
                 result.update(supplement_info)
-                result["retrieval_type"] = (  # type: ignore
-                    f"Local for {chunk_count} chunks, Occurrence Rerank for {top_k - chunk_count}"
-                )
+                if use_path:
+                    result["retrieval_type"] = (  # type: ignore
+                        f"Path for {chunk_count} chunks, Occurrence Rerank for {top_k - chunk_count}"
+                    )
+                else:
+                    result["retrieval_type"] = (  # type: ignore
+                        f"Local for {chunk_count} chunks, Occurrence Rerank for {top_k - chunk_count}"
+                    )
             return result
 
-        while chunk_count > top_k:
-            prev_local_res = deepcopy(local_res)
-            # if the chunk count is larger than the max chunk setting
-            # then change the setting, increase the min count and decrease the shortest path k.
-            shortest_path_k -= 1
-            # update the result with new restrictions.
-            local_res = self.local_retrieval(entities, shortest_path_k)
-            chunk_count = self._count_chunks(local_res)
-            chunk_counts_history.append((shortest_path_k, chunk_count))
+        if not use_path:
+            while chunk_count > top_k:
+                prev_local_res = deepcopy(local_res)
+                # if the chunk count is larger than the max chunk setting
+                # then change the setting, increase the min count and decrease the shortest path k.
+                shortest_path_k -= 1
+                # update the result with new restrictions.
+                local_res = self.local_retrieval(entities, shortest_path_k, debug=debug)
+                chunk_count = self._count_chunks(local_res)
+                chunk_counts_history.append((shortest_path_k, chunk_count))
 
         # OUTDATED if the chunk count is 0, dense retrieval + entity filter.
         # OUTDATED if the chunk count is not 0, return the result.
@@ -693,10 +1054,13 @@ class Retriever:
         if chunk_count == top_k:
             # format the result.
             print(f"BOTTOM2TOP: final chunk_count {chunk_count}")
-            res_str: list[Chunk] = self.format_res(local_res, query_method_used="Local Retrieval")
+            res_str: list[Chunk] = self.format_res(
+                local_res,
+                query_method_used="Path Retrieval" if use_path else "Local Retrieval",
+            )
 
             result = {"chunks": res_str}
-            if kwargs.get("debug", True):
+            if debug:
                 supplement_info = self._build_supplement_info(
                     local_res,
                     entities,
@@ -706,19 +1070,32 @@ class Retriever:
                     chunk_counts_history,
                 )
                 result.update(supplement_info)
-                result["retrieval_type"] = (  # type: ignore
-                    f"Local, Loop for {len(chunk_counts_history) - 1} times"
-                )
+                if use_path:
+                    result["retrieval_type"] = (  # type: ignore
+                        f"Path, Loop for {len(chunk_counts_history) - 1} times"
+                    )
+                else:
+                    result["retrieval_type"] = (  # type: ignore
+                        f"Local, Loop for {len(chunk_counts_history) - 1} times"
+                    )
             return result
         # OUTDATED the previous local result is not empty, so we can use it as candidate chunks.
         # the previous local result has at least top_k chunks, so we can use it as candidate chunks.
-        candidate_chunks = prev_local_res
+        if use_path:
+            candidate_chunks = local_res
+        else:
+            candidate_chunks = prev_local_res
         res_ids = self.entityaware_filter(candidate_chunks, entities, top_k)
         chunk_count = self._count_chunks(res_ids)
-        res_str: list[Chunk] = self.format_res(res_ids, query_method_used="EntityAware Filter over Local Retrieval")
+        res_str: list[Chunk] = self.format_res(
+            res_ids,
+            query_method_used=(
+                "EntityAware Filter over Path Retrieval" if use_path else "EntityAware Filter over Local Retrieval"
+            ),
+        )
         result = {"chunks": res_str}
         result["chunk_counts_history"] = chunk_counts_history
-        if kwargs.get("debug", True):
+        if debug:
             supplement_info = self._build_supplement_info(
                 res_ids,
                 entities,

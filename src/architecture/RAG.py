@@ -2,6 +2,7 @@ from datetime import datetime
 
 from src.document_models import RagDataset, RagDatasetAnswer, RagDatasetAnswers
 from src.document_models.document import SourceDocument
+from src.extensions.ReferenceResolver import ReferenceResolver
 
 from .Chunking import Chunk, Chunker
 from .IndexRetrieve import IndexerRetriever
@@ -9,7 +10,6 @@ from .Inference import Inference
 from .QueryAugmenter import QueryAugmenter
 
 
-# TODO : add function to save database
 class RAG:
     """Abstract base class for RAG: Chunk-Index-Retrieve."""
 

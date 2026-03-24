@@ -11,12 +11,13 @@ import os
 import time
 
 from dotenv import load_dotenv
-from mistralai.client import Mistral
+from mistralai import Mistral
 
 from src.classes import RateLimiter
 
 load_dotenv()
 _DEFAULT_API_KEY = os.getenv("MISTRAL_API_KEY")
+assert _DEFAULT_API_KEY, "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
 
 
 class ReferenceResolver:
