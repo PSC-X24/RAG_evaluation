@@ -178,7 +178,8 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         cache_folder_name: str,
         summary_tree_clustering_strategy: str,
         use_hyde_dense: bool,
-        use_path_retrieval: bool = False,
+        use_path_retrieval: bool,
+        use_bm25_support_path_retrieval: bool = True,
         proposition_extractor: PropositionExtractor | None = None,
     ):
         self.llm = llm_mistral_medium()
@@ -191,6 +192,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.retriever = None  # type: ignore
         self.use_hyde = use_hyde_dense
         self.use_path_retrieval = use_path_retrieval
+        self.use_bm25_support_path_retrieval = use_bm25_support_path_retrieval
         self.proposition_extractor = proposition_extractor
         self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
         # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
@@ -221,6 +223,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             tokenizer=self.tokenizer,
             use_hyde=self.use_hyde,
             use_path_retrieval=self.use_path_retrieval,
+            use_bm25_support_path_retrieval=self.use_bm25_support_path_retrieval,
             cache_folder=self.cache_folder,
             use_cache=self.use_cache,
         )

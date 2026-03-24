@@ -143,7 +143,8 @@ class Retriever:
         nlp: Extractor,
         tokenizer: AutoTokenizer,
         use_hyde: bool,
-        use_path_retrieval: bool = False,
+        use_path_retrieval: bool,
+        use_bm25_support_path_retrieval: bool,
         cache_folder: str | None = None,
         use_cache: bool = False,
         **kwargs,
@@ -170,6 +171,7 @@ class Retriever:
         self.nlp = nlp
         self.use_hyde = use_hyde
         self.use_path_retrieval = use_path_retrieval
+        self.use_bm25_support = use_bm25_support_path_retrieval
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -179,6 +181,7 @@ class Retriever:
         self.overlap = kwargs.get("overlap", 100)
         self.tokenizer = tokenizer
         self.embedder = mistral_embedder()
+        self._bm25_stats = self._compute_bm25_stats() if self.use_bm25_support else {"scale": 1.0}
         self.faiss_index = self._build_faiss_index()
 
     def __del__(self):
@@ -335,6 +338,61 @@ class Retriever:
     def _edge_weight(self, head: str, tail: str) -> float:
         return float(self.G[head][tail].get("weight", 1.0))
 
+    def _compute_bm25_stats(self) -> dict[str, float]:
+        doc_lengths = []
+        tf_values = []
+        leaf_ids = [key for key in self.appearance_count.keys() if isinstance(key, str) and key.startswith("leaf_")]
+
+        for leaf_id in leaf_ids:
+            counts = self.appearance_count.get(leaf_id, {})
+            if not counts:
+                continue
+            length = sum(counts.values())
+            doc_lengths.append(length)
+            tf_values.extend(counts.values())
+
+        if not doc_lengths or not tf_values:
+            return {"avg_dl": 1.0, "avg_tf": 1.0, "avg_idf": 1.0, "scale": 1.0}
+
+        avg_dl = float(sum(doc_lengths)) / float(len(doc_lengths))
+        avg_tf = float(sum(tf_values)) / float(len(tf_values))
+
+        idf_values = []
+        total_docs = max(1, len(leaf_ids))
+        for term, doc_ids in self.index.items():
+            n = len(doc_ids)
+            if n == 0:
+                continue
+            idf_values.append(np.log((total_docs - n + 0.5) / (n + 0.5)))
+        avg_idf = float(sum(idf_values)) / float(len(idf_values)) if idf_values else 1.0
+
+        k1 = 1.2
+        b = 0.75
+        avg_k = k1 * ((1 - b) + b * (avg_dl / avg_dl))
+        avg_bm25 = avg_idf * ((k1 + 1) * avg_tf) / (avg_k + avg_tf)
+        scale = (avg_tf / avg_bm25) if avg_bm25 else 1.0
+
+        return {"avg_dl": avg_dl, "avg_tf": avg_tf, "avg_idf": avg_idf, "scale": scale}
+
+    def _bm25_term_score(self, term: str, chunk_id: str) -> float:
+        counts = self.appearance_count.get(chunk_id, {})
+        tf = counts.get(term, 0)
+        if tf == 0:
+            return 0.0
+
+        total_docs = len(self.appearance_count)
+        n = len(self.index.get(term, []))
+        if n == 0:
+            return 0.0
+
+        k1 = 1.2
+        b = 0.75
+        dl = sum(counts.values())
+        avdl = self._bm25_stats["avg_dl"]
+        k = k1 * ((1 - b) + b * (dl / avdl))
+        idf = np.log((total_docs - n + 0.5) / (n + 0.5))
+        return idf * ((k1 + 1) * tf) / (k + tf)
+
     def _select_edge_chunk(self, head: str, tail: str):
         head_chunks = set(self.index.get(head, []))
         tail_chunks = set(self.index.get(tail, []))
@@ -345,8 +403,11 @@ class Retriever:
         best_chunk = None
         best_score = -1
         for chunk_id in edge_chunks:
-            counts = self.appearance_count.get(chunk_id, {})
-            score = counts.get(head, 0) + counts.get(tail, 0)
+            if self.use_bm25_support:
+                score = self._bm25_term_score(head, chunk_id) + self._bm25_term_score(tail, chunk_id)
+            else:
+                counts = self.appearance_count.get(chunk_id, {})
+                score = counts.get(head, 0) + counts.get(tail, 0)
             if score > best_score:
                 best_score = score
                 best_chunk = chunk_id
@@ -367,7 +428,10 @@ class Retriever:
             if selected is None:
                 return None
             chunk_id, edge_score = selected
-            chunk_support += edge_score
+            if self.use_bm25_support:
+                chunk_support += edge_score * self._bm25_stats["scale"]
+            else:
+                chunk_support += edge_score
             if chunk_id not in path_chunks:
                 path_chunks.add(chunk_id)
                 path_chunks_order.append(chunk_id)
@@ -405,6 +469,7 @@ class Retriever:
         alpha: float = 1.2,
         beta: float = 0.1,
         gamma: float = 1.0,
+        use_bm25_support: bool | None = None,
         debug: bool = True,
     ) -> dict[str, list[str]]:
         """Path-based local retrieval using edge-evidence chunks.
@@ -416,9 +481,9 @@ class Retriever:
                 - ``alpha``: Length penalty exponent. Score uses $1 / (edge_count^{\alpha})$.
                 - ``beta``: Weight for chunk-support in the base score.
                 - ``gamma``: Pair diversity bonus added when the pair is not yet selected.
-                - ``chunk_support``: Sum of per-edge chunk scores, where each edge score is
-                    $appearance\\_count[chunk][u] + appearance\\_count[chunk][v]$ for the selected
-                    chunk representing edge $(u, v)$.
+                - ``chunk_support``: Sum of per-edge scores. With BM25 enabled, uses per-edge
+                    BM25 for the two edge entities (scaled by a corpus-wide factor). Otherwise,
+                    uses raw appearance counts for the two edge entities.
 
         Steps:
         1) Enumerate up to ``paths_per_pair`` shortest simple paths per entity pair
@@ -435,6 +500,11 @@ class Retriever:
         max_paths_log = 6
         max_candidates_log = 8
         max_iters_log = 6
+
+        if use_bm25_support is not None:
+            self.use_bm25_support = use_bm25_support
+            if self.use_bm25_support and "avg_dl" not in self._bm25_stats:
+                self._bm25_stats = self._compute_bm25_stats()
 
         if debug:
             print("[PathRetrieval][Step2] Enumerating candidate paths")
@@ -846,6 +916,7 @@ class Retriever:
             path_alpha = kwargs.get("path_alpha", 1.0)
             path_beta = kwargs.get("path_beta", 0.1)
             path_gamma = kwargs.get("path_gamma", 0.1)
+            use_bm25_support = kwargs.get("use_bm25_support", None)
 
             local_res = self.path_retrieval(
                 entities,
@@ -855,6 +926,7 @@ class Retriever:
                 alpha=path_alpha,
                 beta=path_beta,
                 gamma=path_gamma,
+                use_bm25_support=use_bm25_support,
                 debug=debug,
             )
 
