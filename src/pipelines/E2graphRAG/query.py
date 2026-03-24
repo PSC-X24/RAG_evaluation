@@ -142,9 +142,10 @@ class Retriever:
         appearance_count: dict[str, int],
         nlp: Extractor,
         tokenizer: AutoTokenizer,
+        retrieval_start: str,
+        use_bm25_support_path_retrieval: bool,
         use_hyde: bool,
-        retrieval_start: str = "local",
-        use_bm25_support_path_retrieval: bool = False,
+        use_reworked_occurrence_scoring: bool,
         cache_folder: str | None = None,
         use_cache: bool = False,
         **kwargs,
@@ -179,6 +180,11 @@ class Retriever:
         }, f"Invalid retrieval_start: {retrieval_start}"
         self.retrieval_start = retrieval_start
         self.use_bm25_support = use_bm25_support_path_retrieval
+        self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
+        self.reworked_occurrence_summary_epsilon = kwargs.get("reworked_occurrence_summary_epsilon", 0.2)
+        assert self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1, (
+            "reworked_occurrence_summary_epsilon must be in [0, 1]"
+        )
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -808,21 +814,76 @@ class Retriever:
 
         return entity_count
 
+    def _leaf_occurrence_score(self, chunk_id: str, entities: list[str]) -> float:
+        chunk_appearance_stat = self.appearance_count.get(chunk_id, {})
+        if not chunk_appearance_stat:
+            return 0.0
+
+        raw_match = 0
+        for entity in entities:
+            raw_match += chunk_appearance_stat.get(entity, 0)  # type: ignore
+
+        if raw_match == 0:
+            return 0.0
+
+        total_mentions = sum(chunk_appearance_stat.values())
+
+        return raw_match / max(1, total_mentions)
+
+    def _summary_occurrence_score(self, chunk_id: str, entities: list[str], cache: dict[str, float]) -> float:
+        if chunk_id in cache:
+            return cache[chunk_id]
+
+        children = self.cache_tree.get(chunk_id, {}).get("children", [])
+        if not children:
+            cache[chunk_id] = 0.0
+            return 0.0
+
+        child_scores = []
+        for child in children:
+            if child.startswith("leaf_"):
+                child_scores.append(self._leaf_occurrence_score(child, entities))
+            else:
+                child_scores.append(self._summary_occurrence_score(child, entities, cache))
+
+        if not child_scores:
+            cache[chunk_id] = 0.0
+            return 0.0
+
+        avg_score = float(sum(child_scores)) / float(len(child_scores))
+        if len(child_scores) == 1:
+            cache[chunk_id] = avg_score
+            return avg_score
+
+        sum_score = sum(child_scores)
+        # The epsilon parameter controls the balance between average and sum. With epsilon=0, it's purely average; with epsilon=1, it's purely sum (how E²G did; but we still add normalization by total entity count). We can tune this parameter to find the best balance for retrieval performance.
+        epsilon = self.reworked_occurrence_summary_epsilon
+        score = (1.0 - epsilon) * avg_score + epsilon * sum_score
+        cache[chunk_id] = score
+        return score
+
     def occurrence_ranking(
         self, candidate_chunk_ids: list[str], entities: list[str], top_k: int
     ) -> dict[str, list[str]]:
         # Occurrence-based ranking: score candidates by total query-entity counts.
         assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
         # no duplicates
-        assert len(candidate_chunk_ids) == len(
-            set(candidate_chunk_ids)
-        ), "There should be no duplicate chunk ids in candidate_chunk_ids."
+        assert len(candidate_chunk_ids) == len(set(candidate_chunk_ids)), (
+            "There should be no duplicate chunk ids in candidate_chunk_ids."
+        )
         filtered_res = {}
         filtered_chunk_ids = []
         chunk_count = []
 
+        summary_score_cache: dict[str, float] = {}
+
         for chunk_id in candidate_chunk_ids:
-            # TODO: authorize: normalize scores by total entities per chunk (and for summaries, aggregate child-normalized scores).
+            if self.use_reworked_occurrence_scoring:
+                if chunk_id.startswith("leaf_"):
+                    chunk_count.append(self._leaf_occurrence_score(chunk_id, entities))
+                else:
+                    chunk_count.append(self._summary_occurrence_score(chunk_id, entities, summary_score_cache))
+                continue
 
             # Summary nodes: recurse into children to compute an entity-count score.
             if not chunk_id.startswith("leaf_"):
@@ -875,9 +936,9 @@ class Retriever:
         included_ids = set()
         for chunk_ids in filtered_res.values():
             included_ids.update(chunk_ids)
-        assert set(filtered_chunk_ids).issubset(
-            included_ids
-        ), "filtered_res is missing some ids from filtered_chunk_ids."
+        assert set(filtered_chunk_ids).issubset(included_ids), (
+            "filtered_res is missing some ids from filtered_chunk_ids."
+        )
 
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)

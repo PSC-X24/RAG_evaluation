@@ -180,6 +180,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         use_hyde_dense: bool,
         retrieval_start: str,
         use_bm25_support_path_retrieval: bool = True,
+        use_reworked_occurrence_scoring: bool = False,
         proposition_extractor: PropositionExtractor | None = None,
     ):
         self.llm = llm_mistral_medium()
@@ -193,6 +194,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.use_hyde = use_hyde_dense
         self.retrieval_start = retrieval_start
         self.use_bm25_support_path_retrieval = use_bm25_support_path_retrieval
+        self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
         self.proposition_extractor = proposition_extractor
         self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
         # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
@@ -221,9 +223,10 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             appearance_count=self.database.entity_graph.appearance_count,  # type: ignore
             nlp=self.database.nlp,
             tokenizer=self.tokenizer,
-            use_hyde=self.use_hyde,
             retrieval_start=self.retrieval_start,
             use_bm25_support_path_retrieval=self.use_bm25_support_path_retrieval,
+            use_hyde=self.use_hyde,
+            use_reworked_occurrence_scoring=self.use_reworked_occurrence_scoring,
             cache_folder=self.cache_folder,
             use_cache=self.use_cache,
         )

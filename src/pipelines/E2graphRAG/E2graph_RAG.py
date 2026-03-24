@@ -33,6 +33,7 @@ class E2GraphRAG(RAG):
         use_hyde_dense: bool = False,
         retrieval_start: str = "local",
         use_bm25_support_path_retrieval: bool = True,
+        use_reworked_occurrence_scoring: bool = False,
         proposition_extractor: PropositionExtractor | None = None,
         reference_resolver: ReferenceResolver | None = None,
     ) -> None:
@@ -43,6 +44,7 @@ class E2GraphRAG(RAG):
             use_hyde_dense=use_hyde_dense,
             retrieval_start=retrieval_start,
             use_bm25_support_path_retrieval=use_bm25_support_path_retrieval,
+            use_reworked_occurrence_scoring=use_reworked_occurrence_scoring,
             proposition_extractor=proposition_extractor,
         )
         inference = MistralInference()
