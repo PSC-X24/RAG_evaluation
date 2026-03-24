@@ -143,8 +143,8 @@ class Retriever:
         nlp: Extractor,
         tokenizer: AutoTokenizer,
         use_hyde: bool,
-        use_path_retrieval: bool,
-        use_bm25_support_path_retrieval: bool,
+        retrieval_start: str = "local",
+        use_bm25_support_path_retrieval: bool = False,
         cache_folder: str | None = None,
         use_cache: bool = False,
         **kwargs,
@@ -170,7 +170,14 @@ class Retriever:
         self.inverse_index = self.get_inverse_index()
         self.nlp = nlp
         self.use_hyde = use_hyde
-        self.use_path_retrieval = use_path_retrieval
+        retrieval_start = retrieval_start.lower()
+        assert retrieval_start in {
+            "path",
+            "local",
+            "occurrence",
+            "dense",
+        }, f"Invalid retrieval_start: {retrieval_start}"
+        self.retrieval_start = retrieval_start
         self.use_bm25_support = use_bm25_support_path_retrieval
         self.cache_folder = cache_folder
         self.use_cache = use_cache
@@ -882,6 +889,13 @@ class Retriever:
         # New field: top_k
         top_k = kwargs.get("max_chunk_setting", 25)
 
+        retrieval_start = kwargs.get("retrieval_start", self.retrieval_start).lower()
+        assert retrieval_start in {
+            "path",
+            "local",
+            "occurrence",
+            "dense",
+        }, f"Invalid retrieval_start: {retrieval_start}"
         # step 1: extract the Entities from the query.
         # reuse the naive_extract_graph function, which is used in the graph building process.
         entities = self.nlp.naive_extract_graph(query.split("\n")[0])
@@ -890,6 +904,11 @@ class Retriever:
         # step 2.1: short circuit, if there is no entity, then return the naive dense retrieval.
         if debug:
             print(f"Extracted entities in the query: {entities}")
+            print(f"Retrieval start: {retrieval_start}")
+
+        if retrieval_start == "dense":
+            # we don't use entities
+            entities = []
 
         if len(entities) == 0:
             if debug:
@@ -909,7 +928,13 @@ class Retriever:
                 result["retrieval_type"] = "Global Search"  # type: ignore
             return result
 
-        if self.use_path_retrieval:
+        use_path = retrieval_start == "path"
+        if retrieval_start == "occurrence":
+            if debug:
+                print("Starting from occurrence ranking (skipping local/path retrieval).")
+            local_res = {}
+            shortest_path_k = kwargs.get("shortest_path_k", 4)
+        elif use_path:
             # step 2.2 (path): initialize the chunks by path-based retrieval.
             path_max_len = kwargs.get("path_max_len", 4)
             paths_per_pair = kwargs.get("paths_per_pair", 2)
@@ -930,10 +955,12 @@ class Retriever:
                 debug=debug,
             )
 
-        else:
+        elif retrieval_start == "local":
             # step 2.2 (legacy): initialize the chunks by shortest-path local retrieval.
             shortest_path_k = kwargs.get("shortest_path_k", 4)
             local_res = self.local_retrieval(entities, shortest_path_k, debug=debug)
+        else:
+            raise ValueError(f"Invalid retrieval_start: {retrieval_start}, not caught by the earlier assertion???")
 
         # step 2.2: check the result.
         # if the chunk count is larger than the max chunk setting, then change the setting, decrease the shortest path k, until the chunk count is less than the max chunk setting.
@@ -942,7 +969,7 @@ class Retriever:
         chunk_count = self._count_chunks(local_res)
         # record the chunk count history, for debug.
         chunk_counts_history = []
-        if self.use_path_retrieval:
+        if use_path:
             chunk_counts_history.append((path_max_len, chunk_count))
             if debug:
                 print(
@@ -958,7 +985,7 @@ class Retriever:
         # if the chunk count is not enough, complete by occurrence ranking.
         if chunk_count < top_k:
             # New case: if we don't have enough with the initial shortest_path_k, we have to find new chunks to reach exactly top_k
-            # If we have fewer, we actually also occurence rank:
+            # If we have fewer, we actually also occurrence rank:
             if debug:
                 print(
                     f"Not enough chunks retrieved from local retrieval; {chunk_count} < {top_k}, using occurrence ranking."
@@ -979,11 +1006,13 @@ class Retriever:
             # return the entity_entityB: [chunk_id1, chunk_id2, ...]
             res_str_local: list[Chunk] = self.format_res(
                 local_res,
-                query_method_used="Path Retrieval" if self.use_path_retrieval else "Local Retrieval",
+                query_method_used="Path Retrieval" if use_path else "Local Retrieval",
             )
-            res_str_occurence: list[Chunk] = self.format_res(filtered_chunk_ids, query_method_used="Occurrence Ranking")
+            res_str_occurrence: list[Chunk] = self.format_res(
+                filtered_chunk_ids, query_method_used="Occurrence Ranking"
+            )
 
-            result = {"chunks": res_str_local + res_str_occurence}
+            result = {"chunks": res_str_local + res_str_occurrence}
             if debug:
                 combined = {key: list(value) for key, value in local_res.items()}
                 for key, value in filtered_chunk_ids.items():
@@ -998,7 +1027,7 @@ class Retriever:
                     chunk_counts_history,
                 )
                 result.update(supplement_info)
-                if self.use_path_retrieval:
+                if use_path:
                     result["retrieval_type"] = (  # type: ignore
                         f"Path for {chunk_count} chunks, Occurrence Rerank for {top_k - chunk_count}"
                     )
@@ -1008,7 +1037,7 @@ class Retriever:
                     )
             return result
 
-        if not self.use_path_retrieval:
+        if not use_path:
             while chunk_count > top_k:
                 prev_local_res = deepcopy(local_res)
                 # if the chunk count is larger than the max chunk setting
@@ -1027,7 +1056,7 @@ class Retriever:
             print(f"BOTTOM2TOP: final chunk_count {chunk_count}")
             res_str: list[Chunk] = self.format_res(
                 local_res,
-                query_method_used="Path Retrieval" if self.use_path_retrieval else "Local Retrieval",
+                query_method_used="Path Retrieval" if use_path else "Local Retrieval",
             )
 
             result = {"chunks": res_str}
@@ -1041,7 +1070,7 @@ class Retriever:
                     chunk_counts_history,
                 )
                 result.update(supplement_info)
-                if self.use_path_retrieval:
+                if use_path:
                     result["retrieval_type"] = (  # type: ignore
                         f"Path, Loop for {len(chunk_counts_history) - 1} times"
                     )
@@ -1052,7 +1081,7 @@ class Retriever:
             return result
         # OUTDATED the previous local result is not empty, so we can use it as candidate chunks.
         # the previous local result has at least top_k chunks, so we can use it as candidate chunks.
-        if self.use_path_retrieval:
+        if use_path:
             candidate_chunks = local_res
         else:
             candidate_chunks = prev_local_res
@@ -1061,9 +1090,7 @@ class Retriever:
         res_str: list[Chunk] = self.format_res(
             res_ids,
             query_method_used=(
-                "EntityAware Filter over Path Retrieval"
-                if self.use_path_retrieval
-                else "EntityAware Filter over Local Retrieval"
+                "EntityAware Filter over Path Retrieval" if use_path else "EntityAware Filter over Local Retrieval"
             ),
         )
         result = {"chunks": res_str}

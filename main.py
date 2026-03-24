@@ -9,7 +9,7 @@ if __name__ == "__main__":
     rag = E2GraphRAG(
         cache_folder_name="cache_E2graph_RAG_main",
         use_hyde_dense=False,
-        use_path_retrieval=True,
+        retrieval_start="dense",
         use_bm25_support_path_retrieval=False,
         summary_tree_clustering_strategy="entity-normalized",
         proposition_extractor=None,

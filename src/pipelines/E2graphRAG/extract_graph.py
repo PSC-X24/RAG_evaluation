@@ -136,7 +136,7 @@ class SpacyExtractor(Extractor):
         double_nouns = {}
         appearance_count = {}
 
-        # TODO: this is sentence co-occurence; we could consider chunk co-occurent
+        # TODO: this is sentence co-occurrence; we could consider chunk co-occurent
         for sent in doc.sents:
             sentence_terms = []
 

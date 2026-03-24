@@ -178,7 +178,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         cache_folder_name: str,
         summary_tree_clustering_strategy: str,
         use_hyde_dense: bool,
-        use_path_retrieval: bool,
+        retrieval_start: str,
         use_bm25_support_path_retrieval: bool = True,
         proposition_extractor: PropositionExtractor | None = None,
     ):
@@ -191,7 +191,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.strategy = summary_tree_clustering_strategy
         self.retriever = None  # type: ignore
         self.use_hyde = use_hyde_dense
-        self.use_path_retrieval = use_path_retrieval
+        self.retrieval_start = retrieval_start
         self.use_bm25_support_path_retrieval = use_bm25_support_path_retrieval
         self.proposition_extractor = proposition_extractor
         self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
@@ -222,7 +222,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             nlp=self.database.nlp,
             tokenizer=self.tokenizer,
             use_hyde=self.use_hyde,
-            use_path_retrieval=self.use_path_retrieval,
+            retrieval_start=self.retrieval_start,
             use_bm25_support_path_retrieval=self.use_bm25_support_path_retrieval,
             cache_folder=self.cache_folder,
             use_cache=self.use_cache,
