@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -8,17 +9,14 @@ from transformers import AutoTokenizer, Pipeline
 
 from src.architecture.Chunking import Chunk
 from src.architecture.IndexRetrieve import Database, IndexerRetriever
+from src.extensions.Propositions import PropositionExtractor
 from src.pipelines.baselineChunker import BaselineChunker
 from src.pipelines.E2graphRAG.build_summary_tree import build_tree, visualize_summary_tree
 from src.pipelines.E2graphRAG.extract_graph import SpacyExtractor, extract_graph
+from src.pipelines.E2graphRAG.legacy_query import Retriever as LegacyRetriever
 from src.pipelines.E2graphRAG.query import Retriever
 from src.pipelines.llm import llm_mistral_medium
 from src.pipelines.tokenizer import tokenizer_mistral_7b
-
-try:
-    from src.extensions.Propositions import PropositionExtractor
-except ImportError:
-    PropositionExtractor = None  # type: ignore[assignment,misc]
 
 
 class SummaryTree(Database):
@@ -36,12 +34,20 @@ class SummaryTree(Database):
         overlap: int,
         merge_num: int,
         strategy: str,
+        cache_folder: str,
         recycle_cache=False,
     ):
         """Build the summary tree from the text chunks."""
         print("Building summary tree...")
         result, execution_time = build_tree(
-            text_chunks, llm, tokenizer, overlap, merge_num, strategy=strategy, recycle_cache=recycle_cache
+            text_chunks,
+            llm,
+            tokenizer,
+            overlap,
+            merge_num,
+            strategy=strategy,
+            recycle_cache=recycle_cache,
+            cache_folder=cache_folder,
         )
         self.tree = result  # type: ignore
 
@@ -66,10 +72,13 @@ class EntityGraph(Database):
     def build_graph(
         self,
         text_chunks: list[str],
+        cache_folder: str,
         nlp=SpacyExtractor(),
         use_cache: bool = False,
     ):
-        (G, index, appearance_count), execution_time = extract_graph(text=text_chunks, nlp=nlp, use_cache=use_cache)
+        (G, index, appearance_count), execution_time = extract_graph(
+            text=text_chunks, nlp=nlp, cache_folder=cache_folder, use_cache=use_cache
+        )
         self.graph = G
         self.index = index
         self.appearance_count = appearance_count
@@ -86,12 +95,13 @@ class EntityGraph(Database):
 class E2GraphDatabase(Database):
     """Combine all the databases needed for E2graph IndexerRetriever."""
 
-    def __init__(self, nlp=SpacyExtractor()):
+    def __init__(self, cache_folder: str, nlp=SpacyExtractor()):
         self.summary_tree = SummaryTree()
         self.entity_graph = EntityGraph()
         self.entity_to_leaf = {}
         self.leaf_to_entity = {}
         self.nlp = nlp
+        self.cache_folder = cache_folder
 
     def build_database(
         self,
@@ -104,9 +114,16 @@ class E2GraphDatabase(Database):
         use_cache=False,
     ):
         self.summary_tree.build_summary_tree(
-            text_chunks, llm, tokenizer, overlap, merge_num, strategy=strategy, recycle_cache=use_cache
+            text_chunks,
+            llm,
+            tokenizer,
+            overlap,
+            merge_num,
+            strategy=strategy,
+            recycle_cache=use_cache,
+            cache_folder=self.cache_folder,
         )
-        self.entity_graph.build_graph(text_chunks, nlp=self.nlp, use_cache=use_cache)
+        self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
 
@@ -123,25 +140,66 @@ class E2GraphIndexerRetriever(IndexerRetriever):
     """E2Graph indexer/retriever with optional proposition-based indexing (small-to-big).
 
     When ``proposition_extractor`` is supplied:
-    - ``index()`` rewrites each chunk into atomic propositions before building
+    - ``index()`` decomposes each chunk into atomic propositions before building
       the E2Graph database, and stores a ``leaf_id → parent_text`` mapping.
     - ``retrieve()`` transparently expands retrieved proposition leaves back to
       their full source chunk (deduplicating when several propositions share the
       same parent).
+
+    IMPORTANT: Input chunks to ``index()`` should already have pronouns and implicit
+    references resolved. This resolution must be done BEFORE chunking on the full
+    document text to maintain proper context.
+
+    Example pipeline:
+    ```python
+    from src.extensions.ReferenceResolver import ReferenceResolver
+    from src.pipelines.baselineChunker import BaselineChunker
+
+    # 1. Resolve pronouns on full document (with full context)
+    resolver = ReferenceResolver()
+    resolved_text = resolver.resolve_references(full_document_text)
+
+    # 2. Chunk the resolved text
+    chunker = BaselineChunker()
+    chunks = chunker._chunk_text(resolved_text, ...)
+
+    # 3. Index the resolved chunks
+    e2graph = E2GraphIndexerRetriever(
+        cache_folder_name="...",
+        summary_tree_clustering_strategy="...",
+        use_hyde_dense=False,
+        proposition_extractor=PropositionExtractor(),
+    )
+    e2graph.index(chunks, overlap=chunker.overlap())
+    ```
     """
 
     def __init__(
         self,
-        database: E2GraphDatabase = E2GraphDatabase(),
-        summary_tree_clustering_strategy: str = "document",
-        proposition_extractor: "PropositionExtractor | None" = None,
+        cache_folder_name: str,
+        summary_tree_clustering_strategy: str,
+        use_hyde_dense: bool,
+        retrieval_start: str,
+        use_legacy_query: bool = False,
+        use_bm25_support_path_retrieval: bool = True,
+        use_reworked_occurrence_scoring: bool = False,
+        proposition_extractor: PropositionExtractor | None = None,
     ):
         self.llm = llm_mistral_medium()
         self.tokenizer = tokenizer_mistral_7b()
-        self.database: E2GraphDatabase = database
+        self.cache_folder = os.path.join(os.path.dirname(__file__), cache_folder_name)
+        self.database: E2GraphDatabase = E2GraphDatabase(
+            cache_folder=self.cache_folder,
+        )
         self.strategy = summary_tree_clustering_strategy
         self.retriever = None  # type: ignore
+        self.use_hyde = use_hyde_dense
+        self.retrieval_start = retrieval_start
+        self.use_legacy_query = use_legacy_query
+        self.use_bm25_support_path_retrieval = use_bm25_support_path_retrieval
+        self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
         self.proposition_extractor = proposition_extractor
+        self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
         # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
         self._leaf_to_parent: dict[str, str] = {}
 
@@ -161,37 +219,48 @@ class E2GraphIndexerRetriever(IndexerRetriever):
 
     def initialize_retriever(self):
         """Initialize the retriever with the current database."""
-        self.retriever: Retriever = Retriever(
+        retriever_cls = LegacyRetriever if self.use_legacy_query else Retriever
+        self.retriever = retriever_cls(
             cache_tree=self.database.summary_tree.tree,  # type: ignore
             G=self.database.entity_graph.graph,  # type: ignore
             index=self.database.entity_graph.index,
             appearance_count=self.database.entity_graph.appearance_count,  # type: ignore
             nlp=self.database.nlp,
             tokenizer=self.tokenizer,
+            retrieval_start=self.retrieval_start,
+            use_bm25_support_path_retrieval=self.use_bm25_support_path_retrieval,
+            use_hyde=self.use_hyde,
+            use_reworked_occurrence_scoring=self.use_reworked_occurrence_scoring,
+            cache_folder=self.cache_folder,
+            use_cache=self.use_cache,
         )
 
     def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
         """Add the input chunks into its own database.
 
-        When a ``proposition_extractor`` is configured, each chunk is first
-        rewritten into atomic propositions (entity-aware).  The propositions are
-        what get indexed in E2Graph; ``_leaf_to_parent`` maps each leaf ID back
-        to its original source chunk for small-to-big expansion at retrieval time.
+        NOTE: Input chunks should already have pronouns and implicit references resolved.
+        This should be done on the full document BEFORE chunking using ReferenceResolver.
+        See the example in the docstring of E2GraphIndexerRetriever class.
+
+        When a ``proposition_extractor`` is configured, each chunk is decomposed
+        into atomic propositions (entity-aware). The propositions are what get indexed
+        in E2Graph; ``_leaf_to_parent`` maps each leaf ID back to its original source
+        chunk for small-to-big expansion at retrieval time.
 
         Args:
-            chunks: The input chunks to be indexed.
+            chunks: The input chunks to be indexed (should have references already resolved).
             overlap: The number of tokens to overlap between chunks.
 
         """
         if self.proposition_extractor is not None:
+            overlap = 0  # No overlap if propositions
             self._leaf_to_parent.clear()
             proposition_chunks: list[Chunk] = []
             leaf_index = 0
 
             # Use the NLP extractor already present in the database to extract
-            # entities from the full original chunk before generating propositions.
-            # This gives a richer entity list than extracting from short sentences,
-            # and ensures consistency with the E2Graph node vocabulary.
+            # entities from each chunk. This gives a richer entity list than extracting
+            # from short sentences, and ensures consistency with the E2Graph node vocabulary.
             nlp = self.database.nlp
 
             for chunk in chunks:
@@ -207,6 +276,8 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             chunks_to_index = proposition_chunks
         else:
             chunks_to_index = chunks
+
+        self.use_cache = authorize_cache_recycling
 
         text_chunks = [chunk.content for chunk in chunks_to_index]
 
@@ -323,7 +394,6 @@ if __name__ == "__main__":
         page_span=None,
     )
 
-    database = E2GraphDatabase()
-    e2graph_indexer_retriever = E2GraphIndexerRetriever(database)
+    e2graph_indexer_retriever = E2GraphIndexerRetriever("cache_E2graph_IndexerRetriever_main")
     e2graph_indexer_retriever.index(sample_text, overlap=baselineChunker.overlap())  # type: ignore
     e2graph_indexer_retriever.print_database()

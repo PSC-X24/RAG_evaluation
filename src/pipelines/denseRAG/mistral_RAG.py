@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from dotenv import load_dotenv
 
@@ -19,6 +20,9 @@ from src.datasets.datasets import load_documents_from_dataset
 from src.pipelines.baselineChunker import BaselineChunker
 from src.pipelines.denseRAG.mistral_IndexerRetriever import MistralIndexerRetriever
 from src.pipelines.mistralInference import MistralInference
+
+if TYPE_CHECKING:
+    pass
 
 
 class MistralRAG(RAG):
@@ -30,7 +34,12 @@ class MistralRAG(RAG):
         "version": "1.0.0",
     }
 
-    def __init__(self, chunk_size: int = 2048, top_k: int = 5, model: str = "mistral-medium"):
+    def __init__(
+        self,
+        chunk_size: int = 2048,
+        top_k: int = 5,
+        model: str = "mistral-medium",
+    ):
         load_dotenv()
         api_key = os.getenv("MISTRAL_API_KEY")
 

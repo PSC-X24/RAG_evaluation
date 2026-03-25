@@ -4,7 +4,32 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "python-dotenv",
+    "mistralai",
+    "langchain-core",
+    "tqdm>=4.67.3",
+    "datasets>=4.8.4",
+    "pydantic>=2.12.5",
+    "rich>=14.3.3",
+    "pdfplumber>=0.11.9",
+    "dotenv>=0.9.9",
+    "huggingface-hub>=0.36.2",
+    "nltk>=3.9.3",
+    "faiss-cpu==1.9.0.post1",
+    "matplotlib==3.10.3",
+    "networkx==3.2.1",
+    "numpy==2.2.6",
+    "pyyaml==6.0.2",
+    "rouge==1.0.1",
+    "scikit-learn==1.6.1",
+    "sentence-transformers==3.3.1",
+    "k-means-constrained==0.9.0",
+    "spacy==3.8.11",
+    "torch==2.9.1",
+    "transformers==4.48.0",
+    "ruff",
+]
 
 [tool.ruff]
 line-length = 120

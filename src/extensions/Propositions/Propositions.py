@@ -44,9 +44,7 @@ class PropositionExtractor:
         max_calls_per_second: float = 0.5,
     ) -> None:
         if not api_key:
-            raise ValueError(
-                "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
-            )
+            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
         self.client = Mistral(api_key=api_key)
         self.model = model
         self.max_retries = max_retries
@@ -60,18 +58,18 @@ class PropositionExtractor:
         """Build the decomposition prompt for the LLM.
 
         Each proposition must be:
-        - A single, short sentence.
-        - Fully self-contained (no dangling pronouns or implicit references).
+        - A single, short, atomic sentence (one independent claim or fact).
+        - Independent and standalone (assumes input text already has pronouns resolved).
         - Faithful to the source — no added information.
         """
         return (
             "Your task is to decompose the following text into a list of atomic propositions.\n"
             "Rules:\n"
-            "  1. Each proposition is a single, short, declarative sentence.\n"
-            "  2. Each proposition is fully self-contained: replace every pronoun or implicit "
-            "reference with the explicit noun or name it refers to.\n"
-            "  3. Do not add, infer, or remove any information — stay strictly faithful to the source.\n"
-            "  4. Output ONLY the propositions, one per line, without any preamble, bullets, or numbering.\n\n"
+            "  1. Each proposition is a single, short, atomic sentence — one independent claim or fact.\n"
+            "  2. Each proposition must be self-contained and understandable on its own (no dangling references).\n"
+            "  3. An atomic proposition has exactly ONE subject-predicate relationship or claim.\n"
+            "  4. Do not add, infer, or remove any information — stay strictly faithful to the source.\n"
+            "  5. Output ONLY the propositions, one per line, without any preamble, bullets, or numbering.\n\n"
             f"Text:\n{chunk_content}\n\n"
             "Propositions:"
         )
@@ -107,9 +105,7 @@ class PropositionExtractor:
                 if is_rate_limited and attempt < self.max_retries:
                     time.sleep(2 ** (attempt - 1))
                     continue
-                print(
-                    f"PropositionExtractor error (attempt {attempt}/{self.max_retries}): {exc}"
-                )
+                print(f"PropositionExtractor error (attempt {attempt}/{self.max_retries}): {exc}")
                 if attempt == self.max_retries:
                     return ""
         return ""
@@ -191,14 +187,14 @@ class PropositionExtractor:
         return (
             "Your task is to analyze the following text passage and break it down into "
             "precise, atomic propositions using the specified named entities.\n\n"
-            "A proposition is a fully contextualized, standalone statement expressing a "
-            "single relationship or fact.\n\n"
+            "A proposition is a single, atomic declarative statement expressing exactly ONE "
+            "claim or relationship.\n\n"
             "For each proposition:\n"
-            "  1. Extract a complete, standalone statement that preserves the full context.\n"
+            "  1. Extract a complete, self-contained statement (assumes input text is already clear).\n"
             "  2. Use ONLY entities from the provided named_entities list — do not introduce new entities.\n"
-            "  3. Ensure each proposition contains exactly ONE claim or relationship.\n"
+            "  3. Ensure each proposition contains exactly ONE subject-predicate relationship.\n"
             "  4. Be specific about which entities are involved in each relationship.\n"
-            "  5. Replace every pronoun with the explicit entity name it refers to.\n"
+            "  5. Explicitly mention involved entities by name (no pronouns like 'he', 'she', 'it').\n"
             "  6. Make relationships explicit: clarify exactly which entities relate to which.\n"
             "  7. Preserve temporal information and causal relationships between events.\n"
             "  8. Connect comparative statements to their specific reference points.\n"
@@ -226,22 +222,22 @@ class PropositionExtractor:
 
         try:
             return _try_parse(response_text)
-        except (json.JSONDecodeError, AttributeError):
-            pass
+        except (json.JSONDecodeError, AttributeError) as e:
+            print(f"PropositionExtractor: Strict JSON parsing failed: {e}")
 
         # Extract first {...} block (handles preamble / postamble from the LLM).
         match = re.search(r"\{.*\}", response_text, re.DOTALL)
         if match:
             try:
                 return _try_parse(match.group())
-            except (json.JSONDecodeError, AttributeError):
+            except (json.JSONDecodeError, AttributeError) as e:
+                print(f"PropositionExtractor: Fallback JSON parsing failed: {e}")
                 pass
 
+        print("PropositionExtractor: All JSON parsing attempts failed. Returning empty list.")
         return []
 
-    def chunk_to_propositions_with_entities(
-        self, chunk: Chunk, entities: list[str]
-    ) -> list[Chunk]:
+    def chunk_to_propositions_with_entities(self, chunk: Chunk, entities: list[str]) -> list[Chunk]:
         """Decompose a chunk into entity-grounded atomic propositions.
 
         Uses the entity-aware prompt so that the LLM reasons over the same
@@ -292,3 +288,16 @@ class PropositionExtractor:
             if p.get("text", "").strip()
         ]
         return result or [chunk]
+
+    def extract_propositions_from_full_text(document: str):
+        """
+        Returns a list of self-contained propositions corresponding to the full document.
+
+        Cuts the text in sentence-aligned chunks, passing a few chunks for context and one to rewrite into propositions.
+
+        Propositions should NOT contain the \n character, since they will be joined using it.
+        """
+        raise NotImplementedError()
+        # Force remove \n
+        proposition = proposition.replace("\n", " ")
+        return proposition

@@ -2,6 +2,7 @@
 import csv
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from tqdm import tqdm
 
@@ -11,6 +12,10 @@ from src.document_models import (
     SourceDocument,
     ValidationScores,
 )
+
+if TYPE_CHECKING:
+    from src.extensions.Propositions import PropositionExtractor
+    from src.extensions.ReferenceResolver import ReferenceResolver
 
 DATA_DIR = Path("data")
 DATASET_JSON_FILENAME = "dataset.json"
@@ -147,10 +152,177 @@ def _load_dataset_question(question_data: dict, dataset_name: str) -> RagDataset
     )
 
 
+def _resolve_document_content(
+    doc: SourceDocument,
+    reference_resolver: "ReferenceResolver | None",
+) -> SourceDocument:
+    """Resolve pronouns and references in a document using full document context.
+
+    Args:
+        doc: The source document to resolve.
+        reference_resolver: Optional resolver to apply. If None, doc is returned unchanged.
+
+    Returns:
+        The resolved document with complete_content updated. Pages_content is left unchanged
+        to preserve page boundaries for chunking strategies that may use them.
+
+    """
+    if reference_resolver is None:
+        return doc
+
+    # Resolve the complete_content with full document context
+    # This ensures pronouns and references are resolved correctly across the entire document
+    doc.complete_content = reference_resolver.resolve_references(doc.complete_content)
+
+    return doc
+
+
+def _dump_docs_to_cache(docs: list[SourceDocument], cache_path: Path) -> None:
+    """Dump processed documents to a cache file for future reuse."""
+    try:
+        print("Saving documents to cache for future reuse...")
+        cache = {
+            "documents": [doc.model_dump() for doc in docs],
+        }
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(cache, f)
+    except Exception:
+        raise ValueError("Failed to save documents cache.")
+
+
+def _load_cache(
+    cache_path: Path,
+) -> list[SourceDocument] | None:
+    try:
+        with open(cache_path, encoding="utf-8") as f:
+            cache = json.load(f)
+        cached_docs = cache.get("documents", [])
+        return [SourceDocument(**doc) for doc in cached_docs]
+    except Exception:
+        raise ValueError("Failed to load documents cache.")
+
+
 def load_documents_from_dataset(
+    dataset_name: str,
+    refresh_cache: bool,
+    reference_resolver: "ReferenceResolver | None",
+    proposition_extractor: "PropositionExtractor | None",
+    use_legacy_pdf_parser: bool,
+    verbose: bool = True,
+    target_files: set[str] | None = None,
+) -> list[SourceDocument]:
+    """Load documents from a dataset's index.csv and process them."""
+
+    assert target_files is None, (
+        "Targeted files loading is not supported by new updates. Please set target_files to None."
+    )
+
+    if not refresh_cache:
+        print(
+            "WARNING: Using cached documents if available. If cache is available but for different settings, it will still be loaded. To change the reference resolver or proposition extractor, or to force reprocessing, set refresh_cache=True."
+        )
+
+    if not (DATA_DIR / dataset_name).exists():
+        raise ValueError(f"Dataset '{dataset_name}' not found in {DATA_DIR}")
+
+    dataset_dir = DATA_DIR / dataset_name
+    documents_dir = dataset_dir / "documents"
+    index_file = dataset_dir / "index.csv"
+
+    if not dataset_dir.exists():
+        raise FileNotFoundError(f"Dataset directory does not exist: {dataset_dir}")
+
+    if not documents_dir.exists():
+        raise FileNotFoundError(f"Documents directory does not exist: {documents_dir}")
+
+    if not index_file.exists():
+        raise FileNotFoundError(f"Index file does not exist: {index_file}")
+
+    if proposition_extractor is not None:
+        cache_dir = dataset_dir / "cache_reference_resolver"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_path = cache_dir / "documents_in_propositions_cache.json"
+        if cache_path.exists() and not refresh_cache:
+            print("Cache with propositions is valid. Loading documents from cache...")
+            docs = _load_cache(cache_path)
+            if docs is not None:
+                print("Documents loaded from propositions cache successfully.")
+                return docs
+            else:
+                print("Failed to load documents from propositions cache. Proceeding to load and process documents.")
+        print("Loading and processing documents with proposition extraction...")
+        docs = load_documents_from_dataset(
+            dataset_name,
+            refresh_cache=refresh_cache,
+            reference_resolver=reference_resolver,
+            proposition_extractor=None,
+            use_legacy_pdf_parser=use_legacy_pdf_parser,
+            verbose=verbose,
+            target_files=target_files,
+        )
+        for doc in tqdm(docs, desc="Extracting propositions", unit="document", disable=not verbose, dynamic_ncols=True):
+            propositions = proposition_extractor.extract_propositions_from_full_text(doc.complete_content)
+            doc.complete_content = "\n".join(propositions)
+            doc.pages_content = None
+        _dump_docs_to_cache(docs, cache_path)
+        return docs
+
+    if reference_resolver is None:
+        cache_path = dataset_dir / "documents_cache.json"
+
+        if refresh_cache:
+            print("Refresh cache requested. Reprocessing documents...")
+            # caches inside the function
+            return _load_and_cache_documents_from_dataset(
+                dataset_name, verbose=verbose, target_files=target_files, use_legacy_pdf_parser=use_legacy_pdf_parser
+            )
+
+        get_cached_docs = _load_cache(cache_path) if cache_path.exists() else None
+        if get_cached_docs is not None:
+            print("Cache is valid. Loading documents from cache...")
+            return get_cached_docs
+
+        print("Cache not found or invalid. Loading and processing documents...")
+        # caches inside the function
+        return _load_and_cache_documents_from_dataset(
+            dataset_name, verbose=verbose, target_files=target_files, use_legacy_pdf_parser=use_legacy_pdf_parser
+        )
+
+    else:
+        cache_dir = dataset_dir / "cache_reference_resolver"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_path = cache_dir / "documents_cache.json"
+
+        if refresh_cache:
+            print("Refresh cache requested. Reprocessing documents with reference resolution...")
+            not_referenced_docs = _load_and_cache_documents_from_dataset(
+                dataset_name, verbose=verbose, target_files=target_files, use_legacy_pdf_parser=use_legacy_pdf_parser
+            )
+            referenced_docs = [_resolve_document_content(doc, reference_resolver) for doc in not_referenced_docs]
+            _dump_docs_to_cache(referenced_docs, cache_path)
+            return referenced_docs
+
+        get_cached_docs = _load_cache(cache_path) if cache_path.exists() else None
+        if get_cached_docs is not None:
+            print("Cache with reference resolution is valid. Loading documents from cache...")
+            return get_cached_docs
+
+        print(
+            "Cache with reference resolution not found or invalid. Loading and processing documents with reference resolution..."
+        )
+        not_referenced_docs = _load_and_cache_documents_from_dataset(
+            dataset_name, verbose=verbose, target_files=target_files, use_legacy_pdf_parser=use_legacy_pdf_parser
+        )
+        referenced_docs = [_resolve_document_content(doc, reference_resolver) for doc in not_referenced_docs]
+        _dump_docs_to_cache(referenced_docs, cache_path)
+        return referenced_docs
+
+
+def _load_and_cache_documents_from_dataset(
     dataset_name: str,
     verbose: bool = True,
     target_files: set[str] | None = None,
+    use_legacy_pdf_parser: bool = False,
 ) -> list[SourceDocument]:
     """Load documents from a dataset's index.csv and process them.
 
@@ -158,9 +330,12 @@ def load_documents_from_dataset(
         dataset_name (str): Name of the dataset to load documents from.
         verbose (bool): Whether to show progress bars.
         target_files (Set[str]): Specific files to load (None = load all).
+        use_cache (bool): Whether to reuse a cached parse of the documents.
+        reference_resolver (ReferenceResolver | None): Optional resolver to resolve pronouns
+            and references in loaded documents. If provided, resolution is applied during loading.
 
     Returns:
-        List[SourceDocument]: Loaded documents.
+        List[SourceDocument]: Loaded documents, with references resolved if resolver provided.
 
     Raises:
         FileNotFoundError: If dataset directory or index.csv doesn't exist.
@@ -182,6 +357,8 @@ def load_documents_from_dataset(
 
     if not index_file.exists():
         raise FileNotFoundError(f"Index file does not exist: {index_file}")
+
+    cache_path = dataset_dir / "documents_cache.json"
 
     # Load index.csv to get document metadata
     doc_entries = []
@@ -250,7 +427,40 @@ def load_documents_from_dataset(
                     pages_content=[content],
                 )
                 docs.append(doc)
-            elif extension.lower() == ".pdf":
+            elif extension.lower() == ".pdf" and not use_legacy_pdf_parser:
+                import pymupdf
+
+                complete_text = ""
+                pages_content = []
+
+                with pymupdf.open(fpath) as pdf:
+                    pbar = tqdm(
+                        pdf,  # type: ignore
+                        total=pdf.page_count,
+                        desc=f"Parsing {title}",
+                        unit="page",
+                        leave=False,
+                        disable=not verbose,
+                        dynamic_ncols=True,
+                    )  # type: ignore
+                    for page in pbar:
+                        text = page.get_text("text")
+                        page_text = (text or "") + "\n"
+                        pages_content.append(page_text)
+                        complete_text += page_text
+
+                doc = SourceDocument(
+                    id=doc_id,
+                    title=title,
+                    extension=extension,
+                    complete_content=complete_text.strip(),
+                    pages_content=pages_content,
+                    description="",
+                    labels=[],
+                )
+                # Note: page_numbers tracking removed as it's not part of SourceDocument
+                docs.append(doc)
+            elif extension.lower() == ".pdf" and use_legacy_pdf_parser:
                 import pdfplumber
 
                 complete_text = ""
@@ -288,5 +498,7 @@ def load_documents_from_dataset(
                 docs.append(doc)
         except Exception as e:
             raise ValueError(e)
+
+    _dump_docs_to_cache(docs, cache_path)
 
     return docs

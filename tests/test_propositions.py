@@ -14,28 +14,28 @@ Integration test (real Mistral API call, skipped if no key)
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
-import pytest
-
-# Make sure the project root is on sys.path when the file is run directly.
+# Ensure project root is on sys.path before other local imports
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
+import os
+from unittest.mock import MagicMock, patch
+
+import pytest
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from src.architecture.Chunking import Chunk
-from src.extensions.Propositions import PropositionExtractor
-
+from src.architecture.Chunking import Chunk  # noqa: E402
+from src.extensions.Propositions import PropositionExtractor  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _make_extractor() -> PropositionExtractor:
     """Return a PropositionExtractor whose Mistral client is a MagicMock."""
@@ -44,6 +44,7 @@ def _make_extractor() -> PropositionExtractor:
     extractor.model = "mistral-small-latest"
     extractor.max_retries = 3
     from src.classes import RateLimiter
+
     extractor.rate_limiter = RateLimiter(max_calls_per_second=100)  # no waiting in tests
     return extractor
 
@@ -61,6 +62,7 @@ def _chunk(content: str, doc_id: int = 1, title: str = "Doc", metadata: dict | N
 # ---------------------------------------------------------------------------
 # _parse_propositions — pure unit tests (no mock needed)
 # ---------------------------------------------------------------------------
+
 
 class TestParsePropositions:
     def setup_method(self):
@@ -117,6 +119,7 @@ class TestParsePropositions:
 # _build_prompt — structural checks
 # ---------------------------------------------------------------------------
 
+
 class TestBuildPrompt:
     def setup_method(self):
         self.ext = _make_extractor()
@@ -137,6 +140,7 @@ class TestBuildPrompt:
 # ---------------------------------------------------------------------------
 # chunk_to_propositions — with mocked _call_llm
 # ---------------------------------------------------------------------------
+
 
 class TestChunkToPropositions:
     def setup_method(self):
@@ -212,6 +216,7 @@ class TestChunkToPropositions:
 # chunks_to_propositions — list-level behaviour
 # ---------------------------------------------------------------------------
 
+
 class TestChunksToPropositions:
     def setup_method(self):
         self.ext = _make_extractor()
@@ -240,21 +245,19 @@ class TestChunksToPropositions:
 # E2GraphRAG._apply_small_to_big — unit tests (no API, no heavy deps)
 # ---------------------------------------------------------------------------
 
-<<<<<<< Updated upstream
+
 def _make_indexer_retriever(leaf_to_parent: dict[str, str]):
-    """Instantiate E2GraphIndexerRetriever bypassing the heavy __init__ (spacy, etc.).
-=======
-def _make_e2rag(leaf_to_parent: dict[str, str]):
-    """Instantiate E2GraphRAG bypassing the heavy __init__ (LLM, spacy, etc.).
->>>>>>> Stashed changes
+    """Instantiate an indexer/retriever object bypassing heavy __init__.
 
     The import is deferred so that pytest collection never triggers the
     module-level SpacyExtractor() default argument in E2Graph_database.
     On the first call, spacy.load is patched so that default arg resolves
     to a MagicMock instead of downloading en_core_web_lg.
     """
+
+    # ruff: noqa: E402
     import sys
-<<<<<<< Updated upstream
+
     _e2g_module = "src.pipelines.E2graphRAG.E2graph_IndexerRetriever"
     if _e2g_module not in sys.modules:
         with patch("spacy.load", return_value=MagicMock()):
@@ -264,17 +267,6 @@ def _make_e2rag(leaf_to_parent: dict[str, str]):
     ir = E2GraphIndexerRetriever.__new__(E2GraphIndexerRetriever)
     ir._leaf_to_parent = dict(leaf_to_parent)
     return ir
-=======
-    _e2g_module = "src.baseline.E2graph_IndexerRetriever.E2graph_IndexerRetriever"
-    if _e2g_module not in sys.modules:
-        with patch("spacy.load", return_value=MagicMock()):
-            from src.baseline.E2graph_IndexerRetriever.E2graphRAG import E2GraphRAG
-    else:
-        from src.baseline.E2graph_IndexerRetriever.E2graphRAG import E2GraphRAG  # noqa: PLC0415
-    rag = E2GraphRAG.__new__(E2GraphRAG)
-    rag._leaf_to_parent = dict(leaf_to_parent)
-    return rag
->>>>>>> Stashed changes
 
 
 class TestSmallToBig:
@@ -284,7 +276,6 @@ class TestSmallToBig:
 
     def test_no_map_passthrough(self):
         """Empty _leaf_to_parent → chunks returned unchanged."""
-<<<<<<< Updated upstream
         ir = _make_indexer_retriever({})
         chunks = [_chunk("Any text.")]
         assert ir._apply_small_to_big(chunks) == chunks
@@ -292,21 +283,8 @@ class TestSmallToBig:
     def test_single_proposition_expanded(self):
         """A proposition is replaced by its parent text (lookup via leaf ID)."""
         ir = _make_indexer_retriever({"leaf_0": "Jean was born in 1621. He wrote Fables."})
-        chunk = _chunk("Jean was born in 1621.", doc_id=7, title="Bio",
-                       metadata={"leaf_ids": ["leaf_0"]})
+        chunk = _chunk("Jean was born in 1621.", doc_id=7, title="Bio", metadata={"leaf_ids": ["leaf_0"]})
         result = ir._apply_small_to_big([chunk])
-=======
-        rag = _make_e2rag({})
-        chunks = [_chunk("Any text.")]
-        assert rag._apply_small_to_big(chunks) == chunks
-
-    def test_single_proposition_expanded(self):
-        """A proposition is replaced by its parent text (lookup via leaf ID)."""
-        rag = _make_e2rag({"leaf_0": "Jean was born in 1621. He wrote Fables."})
-        chunk = _chunk("Jean was born in 1621.", doc_id=7, title="Bio",
-                       metadata={"leaf_ids": ["leaf_0"]})
-        result = rag._apply_small_to_big([chunk])
->>>>>>> Stashed changes
         assert len(result) == 1
         assert result[0].content == "Jean was born in 1621. He wrote Fables."
         assert result[0].document_id == 7
@@ -315,132 +293,75 @@ class TestSmallToBig:
     def test_two_propositions_same_parent_no_double(self):
         """Core dedup guarantee: two propositions from the same parent → ONE chunk."""
         parent = "Jean was born in 1621. He wrote Fables between 1668 and 1694."
-<<<<<<< Updated upstream
         ir = _make_indexer_retriever({"leaf_0": parent, "leaf_1": parent})
-=======
-        rag = _make_e2rag({"leaf_0": parent, "leaf_1": parent})
->>>>>>> Stashed changes
-        prop1 = _chunk("Jean was born in 1621.", doc_id=1,
-                       metadata={"leaf_ids": ["leaf_0"]})
-        prop2 = _chunk("Jean wrote Fables between 1668 and 1694.", doc_id=1,
-                       metadata={"leaf_ids": ["leaf_1"]})
+        prop1 = _chunk("Jean was born in 1621.", doc_id=1, metadata={"leaf_ids": ["leaf_0"]})
+        prop2 = _chunk("Jean wrote Fables between 1668 and 1694.", doc_id=1, metadata={"leaf_ids": ["leaf_1"]})
 
-<<<<<<< Updated upstream
         result = ir._apply_small_to_big([prop1, prop2])
-=======
-        result = rag._apply_small_to_big([prop1, prop2])
->>>>>>> Stashed changes
-
-        assert len(result) == 1, (
-            "Two propositions with the same parent must collapse into ONE chunk — no doubles."
-        )
+        assert len(result) == 1, "Two propositions with the same parent must collapse into ONE chunk — no doubles."
         assert result[0].content == parent
 
     def test_two_propositions_different_parents(self):
         """Two propositions from different parents → two distinct chunks (or one if same text)."""
         # Same parent text → dedup to one chunk
-<<<<<<< Updated upstream
-        ir = _make_indexer_retriever({
-            "leaf_0": "Paris is the capital of France. It sits on the Seine.",
-            "leaf_1": "Paris is the capital of France. It sits on the Seine.",
-        })
-        result = ir._apply_small_to_big([
-=======
-        rag = _make_e2rag({
-            "leaf_0": "Paris is the capital of France. It sits on the Seine.",
-            "leaf_1": "Paris is the capital of France. It sits on the Seine.",
-        })
-        result = rag._apply_small_to_big([
->>>>>>> Stashed changes
-            _chunk("Paris is the capital of France.", metadata={"leaf_ids": ["leaf_0"]}),
-            _chunk("Paris sits on the Seine.", metadata={"leaf_ids": ["leaf_1"]}),
-        ])
+        result = _make_indexer_retriever(
+            {
+                "leaf_0": "Paris is the capital of France. It sits on the Seine.",
+                "leaf_1": "Paris is the capital of France. It sits on the Seine.",
+            }
+        )._apply_small_to_big(
+            [
+                _chunk("Paris is the capital of France.", metadata={"leaf_ids": ["leaf_0"]}),
+                _chunk("Paris sits on the Seine.", metadata={"leaf_ids": ["leaf_1"]}),
+            ]
+        )
         assert len(result) == 1  # same parent text → dedup
 
         # Truly different parents → two chunks
-<<<<<<< Updated upstream
-        ir2 = _make_indexer_retriever({
-            "leaf_0": "Alice founded Acme Corp in 1990.",
-            "leaf_1": "Bob has led Globex since 2005.",
-        })
-        result2 = ir2._apply_small_to_big([
-=======
-        rag2 = _make_e2rag({
-            "leaf_0": "Alice founded Acme Corp in 1990.",
-            "leaf_1": "Bob has led Globex since 2005.",
-        })
-        result2 = rag2._apply_small_to_big([
->>>>>>> Stashed changes
-            _chunk("Alice founded Acme.", metadata={"leaf_ids": ["leaf_0"]}),
-            _chunk("Bob leads Globex.", metadata={"leaf_ids": ["leaf_1"]}),
-        ])
+        result2 = _make_indexer_retriever(
+            {
+                "leaf_0": "Alice founded Acme Corp in 1990.",
+                "leaf_1": "Bob has led Globex since 2005.",
+            }
+        )._apply_small_to_big(
+            [
+                _chunk("Alice founded Acme.", metadata={"leaf_ids": ["leaf_0"]}),
+                _chunk("Bob leads Globex.", metadata={"leaf_ids": ["leaf_1"]}),
+            ]
+        )
         assert len(result2) == 2
         assert result2[0].content == "Alice founded Acme Corp in 1990."
         assert result2[1].content == "Bob has led Globex since 2005."
 
     def test_unknown_chunk_passthrough(self):
         """A chunk with no leaf_ids (or no matching leaf) passes through unchanged."""
-<<<<<<< Updated upstream
-        ir = _make_indexer_retriever({"leaf_0": "Parent A."})
         normal_chunk = _chunk("Some unrelated text.")  # no leaf_ids in metadata
-        result = ir._apply_small_to_big([normal_chunk])
-=======
-        rag = _make_e2rag({"leaf_0": "Parent A."})
-        normal_chunk = _chunk("Some unrelated text.")  # no leaf_ids in metadata
-        result = rag._apply_small_to_big([normal_chunk])
->>>>>>> Stashed changes
+        result = _make_indexer_retriever({"leaf_0": "Parent A."})._apply_small_to_big([normal_chunk])
         assert len(result) == 1
         assert result[0].content == "Some unrelated text."
 
     def test_mixed_proposition_and_normal_chunks(self):
         """Props are expanded, normal chunks pass through, order is preserved."""
-<<<<<<< Updated upstream
-        ir = _make_indexer_retriever({"leaf_0": "Parent A full text."})
-=======
-        rag = _make_e2rag({"leaf_0": "Parent A full text."})
->>>>>>> Stashed changes
         chunks = [
             _chunk("Prop A.", metadata={"leaf_ids": ["leaf_0"]}),
             _chunk("Normal chunk — not a proposition."),
         ]
-<<<<<<< Updated upstream
-        result = ir._apply_small_to_big(chunks)
-=======
-        result = rag._apply_small_to_big(chunks)
->>>>>>> Stashed changes
+        result = _make_indexer_retriever({"leaf_0": "Parent A full text."})._apply_small_to_big(chunks)
         assert len(result) == 2
         assert result[0].content == "Parent A full text."
         assert result[1].content == "Normal chunk — not a proposition."
 
     def test_dedup_normal_chunks(self):
         """Without a prop map, chunks pass through unchanged (no dedup by content)."""
-<<<<<<< Updated upstream
-        ir = _make_indexer_retriever({})
-        chunk = _chunk("Same text.")
-        # _leaf_to_parent is empty → early return, no dedup performed.
-        result = ir._apply_small_to_big([chunk, chunk])
-=======
-        rag = _make_e2rag({})
-        chunk = _chunk("Same text.")
-        # _leaf_to_parent is empty → early return, no dedup performed.
-        result = rag._apply_small_to_big([chunk, chunk])
->>>>>>> Stashed changes
+        result = _make_indexer_retriever({})._apply_small_to_big([_chunk("Same text."), _chunk("Same text.")])
         assert len(result) == 2
 
     def test_parent_content_key_removed_from_metadata(self):
         """parent_content and leaf_ids must not appear in expanded chunk metadata."""
         parent = "Full parent text."
-<<<<<<< Updated upstream
-        ir = _make_indexer_retriever({"leaf_0": parent})
-        prop = _chunk("Short prop.",
-                      metadata={"leaf_ids": ["leaf_0"], "parent_content": parent, "source": "test"})
-        result = ir._apply_small_to_big([prop])
-=======
-        rag = _make_e2rag({"leaf_0": parent})
-        prop = _chunk("Short prop.",
-                      metadata={"leaf_ids": ["leaf_0"], "parent_content": parent, "source": "test"})
-        result = rag._apply_small_to_big([prop])
->>>>>>> Stashed changes
+        result = _make_indexer_retriever({"leaf_0": parent})._apply_small_to_big(
+            [_chunk("Short prop.", metadata={"leaf_ids": ["leaf_0"], "parent_content": parent, "source": "test"})]
+        )
         assert "parent_content" not in result[0].metadata
         assert "leaf_ids" not in result[0].metadata
         assert result[0].metadata.get("source") == "test"
@@ -449,6 +370,7 @@ class TestSmallToBig:
 # ---------------------------------------------------------------------------
 # Entity-aware proposition extraction — unit tests (mocked LLM)
 # ---------------------------------------------------------------------------
+
 
 class TestEntityAwarePropositions:
     """Tests for _build_entity_aware_prompt, _parse_entity_aware_response,
@@ -496,7 +418,7 @@ class TestEntityAwarePropositions:
             '{"propositions": ['
             '{"text": "Alice founded Acme.", "entities": ["Alice", "Acme"]},'
             '{"text": "Alice leads Acme.", "entities": ["Alice", "Acme"]}'
-            ']}'
+            "]}"
         )
         result = self.ext._parse_entity_aware_response(resp)
         assert len(result) == 2
@@ -509,7 +431,7 @@ class TestEntityAwarePropositions:
             '{"propositions": ['
             '{"text": "Alice founded Acme in 1990.", "entities": ["Alice", "Acme"]},'
             '{"text": "Alice leads Acme.", "entities": ["Alice", "Acme"]}'
-            ']}'
+            "]}"
         )
         with patch.object(self.ext, "_call_llm_with_prompt", return_value=json_resp):
             result = self.ext.chunk_to_propositions_with_entities(chunk, ["Alice", "Acme"])
@@ -530,8 +452,7 @@ class TestEntityAwarePropositions:
     def test_fallback_to_line_parse_on_bad_json(self):
         """If the LLM returns plain text instead of JSON, parse it line by line."""
         chunk = _chunk("Alice founded Acme. Alice leads Acme.")
-        with patch.object(self.ext, "_call_llm_with_prompt",
-                          return_value="Alice founded Acme.\nAlice leads Acme."):
+        with patch.object(self.ext, "_call_llm_with_prompt", return_value="Alice founded Acme.\nAlice leads Acme."):
             result = self.ext.chunk_to_propositions_with_entities(chunk, ["Alice", "Acme"])
         assert len(result) == 2
         assert result[0].content == "Alice founded Acme."
@@ -554,6 +475,7 @@ class TestEntityAwarePropositions:
 # ---------------------------------------------------------------------------
 # Integration test — real Mistral API call
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.skipif(
     not os.getenv("MISTRAL_API_KEY"),
@@ -596,8 +518,9 @@ def test_integration_real_api():
             # Structural checks
             assert p.document_id == chunk.document_id
             assert p.document_title == chunk.document_title
-            assert p.metadata.get("parent_content") == chunk.content, \
+            assert p.metadata.get("parent_content") == chunk.content, (
                 "parent_content must be stored in proposition metadata"
+            )
         assert len(props) >= 1
 
     print("\n" + "=" * 70)
@@ -608,4 +531,5 @@ def test_integration_real_api():
 if __name__ == "__main__":
     # Quick manual run: python tests/test_propositions.py
     import pytest as _pytest
+
     _pytest.main([__file__, "-v"])

@@ -1,0 +1,79 @@
+Path-based local retrieval algorithm (entity graph) -- implemented version
+
+1) Clarify what the graph represents
+- Graph edges are global, not per-chunk. Each edge (A,B) exists if A and B co-occur in at least one sentence across the corpus.
+- The edge weight is the total co-occurrence count across all chunks/sentences.
+- The graph itself does not track which chunk(s) created the edge. Chunk evidence lives in index/appearance_count (entity -> leaf ids, and per-leaf term counts).
+
+2) Build candidate paths with chunk evidence
+Inputs:
+- query entities E
+- graph G (weighted)
+- index: entity -> leaf ids
+- appearance_count: per-leaf term counts
+- max path length L (e.g., 4)
+- per-pair path budget P (e.g., 2)
+
+For each unordered pair (e_i, e_j) in E:
+	- If either node is missing in G, skip or fall back later.
+	- Enumerate candidate paths up to length L (edge count).
+	  Uses NetworkX shortest_simple_paths; take the first P paths whose edge length <= L.
+	- For each candidate path, derive a minimal chunk set that “realizes” the path:
+		For each edge (u,v) along the path:
+			edge_chunks = index[u] ∩ index[v]
+			if edge_chunks empty: discard this path (no chunk evidence for this edge)
+			pick a representative chunk for this edge:
+				score_edge_chunk(c) = appearance_count[c][u] + appearance_count[c][v]
+				select the max-scoring chunk (ties: prefer smaller leaf id)
+			add selected chunk to path_chunks
+		path_chunks is the union of selected edge chunks (size <= path length)
+
+3) Path scoring (before selection)
+Compute a base score for each path:
+	- edge_weight_score = sum( w(u,v) for edges in path ), using weight=1.0 if missing
+	- length_penalty = 1 / (edge_count ** alpha)
+	- chunk_support = sum( score_edge_chunk(selected for each edge) )
+	base_score = edge_weight_score * length_penalty + beta * chunk_support
+
+4) Budgeted selection with rescore (cost-aware)
+Goal: pick top paths until we reach ~k chunks while covering diverse pairs.
+
+State:
+- selected_chunks = set()
+- selected_pairs = set()
+- remaining_budget = k
+
+Iterative selection:
+	For each candidate path not yet selected:
+		- new_chunks = path_chunks - selected_chunks
+		- cost = len(new_chunks)
+		- pair_bonus = +gamma if (pair not in selected_pairs) else 0
+		- cost_adjusted_score = (base_score + pair_bonus) / max(1, cost)
+	Pick highest cost_adjusted_score path.
+	Add its new_chunks to selected_chunks, mark its pair as covered, reduce budget.
+	Repeat until budget is exhausted or no path adds new chunks.
+
+Rescore rationale:
+- If a path reuses chunks already selected, its marginal cost is lower.
+- This encourages complementarity and efficient coverage.
+- The pair bonus forces diversity across entity pairs when possible.
+
+5) Final chunk list
+- Return chunks grouped by entity-pair key (sorted pair joined by "_").
+- Within each key, chunks are ordered by within-path edge order; duplicate chunks per key are skipped.
+- Finally, keys are merged using merge_keys (same as legacy) to fuse keys that share chunks.
+
+6) Fallbacks (query-level wiring)
+- If not enough chunks from path retrieval, fill remaining slots by:
+	a) dense retrieval
+	b) occurrence_ranking over remaining dense candidates
+- If path retrieval returns more than top_k (rare), entityaware_filter is applied on the path result.
+
+7) Toggle
+- This path retrieval is used only when use_path_retrieval=True in the E2Graph stack.
+- If False, the original shortest-path local retrieval behavior is unchanged.
+
+Notes
+- This keeps cost low (bounded paths, per-pair path budget).
+- Chunk evidence is edge-specific (index intersection), giving precise “path material.”
+- The rescore step is essential to avoid wasting budget on disjoint paths when chunks overlap.

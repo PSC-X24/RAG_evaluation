@@ -1,7 +1,7 @@
 import numpy as np
 
 
-def Precision_k(responses : list, truth : list) -> float:
+def precision_k(responses: list, truth: list) -> float:
     """
     Implementation of the Precision@k metric for RAG evaluation
     """
@@ -10,12 +10,15 @@ def Precision_k(responses : list, truth : list) -> float:
 
     for response in responses:
         if response in truth:
-            relevant +=1
-    
-    return relevant/len(responses)
+            relevant += 1
+
+    return relevant / len(responses)
 
 
-def Recall_k(responses : list, truth : list) -> float:
+Precision_k = precision_k
+
+
+def recall_k(responses: list, truth: list) -> float:
     """
     Implementation of the Recall@k metric for RAG evaluation
     """
@@ -26,10 +29,13 @@ def Recall_k(responses : list, truth : list) -> float:
         if response in truth:
             relevant += 1
 
-    return relevant/len(truth)
+    return relevant / len(truth)
 
 
-def NDCG_k(responses : list, truth : list) -> float:
+Recall_k = recall_k
+
+
+def ndcg_k(responses: list, truth: list) -> float:
     """
     Implementation of the NDCG@k metric for RAG evaluation
     """
@@ -42,19 +48,25 @@ def NDCG_k(responses : list, truth : list) -> float:
     return dcg / min(len(truth), len(responses))
 
 
-def MRR(responses : list, truth : list):
+NDCG_k = ndcg_k
+
+
+def mrr(responses: list, truth: list):
     """
     Implementation of the MRR metric for RAG evaluation
     """
-    
+
     for i in range(len(responses)):
         if responses[i] in truth:
-            return 1 / (i+1)
-        
+            return 1 / (i + 1)
+
     return 0
 
 
-def HitRate(responses : list, truth : list) -> float:
+MRR = mrr
+
+
+def hit_rate(responses: list, truth: list) -> float:
     """
     Implementation of the MAP metric for RAG evaluation
     """
@@ -63,13 +75,18 @@ def HitRate(responses : list, truth : list) -> float:
         if response in truth:
             return 1
 
-    return 0 
+    return 0
 
 
-def MAP(precisions : list) -> float:
+HitRate = hit_rate
+
+
+def map_score(precisions: list) -> float:
     """
     Implementation of the MAP metric for RAG evaluation
     """
 
     return np.mean(precisions)
 
+
+MAP = map_score

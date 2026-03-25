@@ -63,14 +63,11 @@ from itertools import combinations
 
 import matplotlib.pyplot as plt
 import networkx as nx
-import nltk
+
+# import nltk
 import spacy
 import torch
 from transformers import AutoTokenizer, pipeline
-
-from src.pipelines.E2graphRAG import cache_folder
-
-nltk.download("punkt_tab")
 
 # Get logger for this module
 logger = logging.getLogger(__name__)
@@ -139,7 +136,7 @@ class SpacyExtractor(Extractor):
         double_nouns = {}
         appearance_count = {}
 
-        # TODO: this is sentence co-occurence; we could consider chunk co-occurent
+        # TODO: this is sentence co-occurrence; we could consider chunk co-occurent
         for sent in doc.sents:
             sentence_terms = []
 
@@ -265,9 +262,8 @@ class BERTExtractor(Extractor):
         all_terms = set()
         appearance_count = {}
 
-        # --- 新增的文本切分逻辑 ---
-        max_length = 480  # 设置一个保守的长度，给特殊符号留出空间
-        overlap = 50  # 设置重叠大小，以保持上下文连续性
+        max_length = 480
+        overlap = 50
 
         inputs = self.tokenizer(text, return_tensors="pt", add_special_tokens=False)
         input_ids = inputs["input_ids"][0]
@@ -298,8 +294,9 @@ class BERTExtractor(Extractor):
                     all_terms.add(token["word"].strip())
 
         noun_pairs = {}
-        sentences = nltk.sent_tokenize(text)  # 使用原始文本进行句子分割
-
+        raise NotImplementedError("nltk support removed for faster code removed BERT support")  #
+        # sentences = nltk.sent_tokenize(text)
+        sentences = []
         for sentence in sentences:
             sentence_terms = set()
             for term in all_terms:
@@ -343,7 +340,7 @@ def build_graph(triplets: list[tuple[str, str, int]]) -> nx.Graph:
     return G
 
 
-def load_cache(method_name: str):
+def load_cache(method_name: str, cache_folder: str):
     """Load the cached graph, index, and appearance count from files."""
     graph_file_path = os.path.join(cache_folder, f"graph_{method_name}.json")
     index_file_path = os.path.join(cache_folder, f"index_{method_name}.json")
@@ -373,7 +370,7 @@ def save_appearance_count(result, cache_path: str):
         json.dump(result, f, indent=4)
 
 
-def extract_graph(text: list[str], nlp: Extractor, use_cache=True):
+def extract_graph(text: list[str], nlp: Extractor, cache_folder: str, use_cache=True):
     """Extract the entity graph from the text chunks."""
     extract_start_time = time.time()
     if (
@@ -384,7 +381,7 @@ def extract_graph(text: list[str], nlp: Extractor, use_cache=True):
     ):
         method_name = nlp.method
         return (
-            load_cache(method_name),
+            load_cache(method_name, cache_folder),
             -1,
         )  # en gros si le entity graph existe deja, on le charge et on retourne -1 comme temps d'extraction.
     else:
@@ -443,6 +440,7 @@ if __name__ == "__main__":
     (G, index, appearance_count), execution_time = extract_graph(
         text=sample_text,
         nlp=bert_extractor,
+        cache_folder="cache_extract_graph_main",
         use_cache=False,
     )
 
