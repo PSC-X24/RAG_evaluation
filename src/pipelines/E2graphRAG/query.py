@@ -182,9 +182,9 @@ class Retriever:
         self.use_bm25_support = use_bm25_support_path_retrieval
         self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
         self.reworked_occurrence_summary_epsilon = kwargs.get("reworked_occurrence_summary_epsilon", 0.2)
-        assert self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1, (
-            "reworked_occurrence_summary_epsilon must be in [0, 1]"
-        )
+        assert (
+            self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1
+        ), "reworked_occurrence_summary_epsilon must be in [0, 1]"
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -295,6 +295,7 @@ class Retriever:
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
         vector_database.add(doc_embeds)  # type: ignore
         if cache_path:
+            assert self.cache_folder
             print("Saving FAISS index to cache...")
             os.makedirs(self.cache_folder, exist_ok=True)
             try:
@@ -868,9 +869,9 @@ class Retriever:
         # Occurrence-based ranking: score candidates by total query-entity counts.
         assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
         # no duplicates
-        assert len(candidate_chunk_ids) == len(set(candidate_chunk_ids)), (
-            "There should be no duplicate chunk ids in candidate_chunk_ids."
-        )
+        assert len(candidate_chunk_ids) == len(
+            set(candidate_chunk_ids)
+        ), "There should be no duplicate chunk ids in candidate_chunk_ids."
         filtered_res = {}
         filtered_chunk_ids = []
         chunk_count = []
@@ -936,9 +937,9 @@ class Retriever:
         included_ids = set()
         for chunk_ids in filtered_res.values():
             included_ids.update(chunk_ids)
-        assert set(filtered_chunk_ids).issubset(included_ids), (
-            "filtered_res is missing some ids from filtered_chunk_ids."
-        )
+        assert set(filtered_chunk_ids).issubset(
+            included_ids
+        ), "filtered_res is missing some ids from filtered_chunk_ids."
 
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)

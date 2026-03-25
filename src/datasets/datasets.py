@@ -176,12 +176,107 @@ def _resolve_document_content(
     return doc
 
 
+def _dump_docs_to_cache(docs: list[SourceDocument], cache_path: Path) -> None:
+    """Dump processed documents to a cache file for future reuse."""
+    try:
+        print("Saving documents to cache for future reuse...")
+        cache = {
+            "documents": [doc.model_dump() for doc in docs],
+        }
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(cache, f)
+    except Exception:
+        raise ValueError("Failed to save documents cache.")
+
+
+def _load_cache(
+    cache_path: Path,
+) -> list[SourceDocument] | None:
+    try:
+        with open(cache_path, encoding="utf-8") as f:
+            cache = json.load(f)
+        cached_docs = cache.get("documents", [])
+        return [SourceDocument(**doc) for doc in cached_docs]
+    except Exception:
+        raise ValueError("Failed to load documents cache.")
+
+
 def load_documents_from_dataset(
     dataset_name: str,
     verbose: bool = True,
     target_files: set[str] | None = None,
-    use_cache: bool = False,
+    refresh_cache: bool = False,
     reference_resolver: "ReferenceResolver | None" = None,
+) -> list[SourceDocument]:
+    """Load documents from a dataset's index.csv and process them."""
+
+    if not (DATA_DIR / dataset_name).exists():
+        raise ValueError(f"Dataset '{dataset_name}' not found in {DATA_DIR}")
+
+    dataset_dir = DATA_DIR / dataset_name
+    documents_dir = dataset_dir / "documents"
+    index_file = dataset_dir / "index.csv"
+
+    if not dataset_dir.exists():
+        raise FileNotFoundError(f"Dataset directory does not exist: {dataset_dir}")
+
+    if not documents_dir.exists():
+        raise FileNotFoundError(f"Documents directory does not exist: {documents_dir}")
+
+    if not index_file.exists():
+        raise FileNotFoundError(f"Index file does not exist: {index_file}")
+
+    if reference_resolver is None:
+        cache_path = dataset_dir / "documents_cache.json"
+
+        if refresh_cache:
+            print("Refresh cache requested. Reprocessing documents...")
+            # caches inside the function
+            return _load_and_cache_documents_from_dataset(dataset_name, verbose=verbose, target_files=target_files)
+
+        get_cached_docs = _load_cache(cache_path) if cache_path.exists() else None
+        if get_cached_docs is not None:
+            print("Cache is valid. Loading documents from cache...")
+            return get_cached_docs
+
+        print("Cache not found or invalid. Loading and processing documents...")
+        # caches inside the function
+        return _load_and_cache_documents_from_dataset(dataset_name, verbose=verbose, target_files=target_files)
+
+    else:
+        cache_dir = dataset_dir / "cache_reference_resolver"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_path = cache_dir / "documents_cache.json"
+
+        if refresh_cache:
+            print("Refresh cache requested. Reprocessing documents with reference resolution...")
+            not_referenced_docs = _load_and_cache_documents_from_dataset(
+                dataset_name, verbose=verbose, target_files=target_files
+            )
+            referenced_docs = [_resolve_document_content(doc, reference_resolver) for doc in not_referenced_docs]
+            _dump_docs_to_cache(referenced_docs, cache_path)
+            return referenced_docs
+
+        get_cached_docs = _load_cache(cache_path) if cache_path.exists() else None
+        if get_cached_docs is not None:
+            print("Cache with reference resolution is valid. Loading documents from cache...")
+            return get_cached_docs
+
+        print(
+            "Cache with reference resolution not found or invalid. Loading and processing documents with reference resolution..."
+        )
+        not_referenced_docs = _load_and_cache_documents_from_dataset(
+            dataset_name, verbose=verbose, target_files=target_files
+        )
+        referenced_docs = [_resolve_document_content(doc, reference_resolver) for doc in not_referenced_docs]
+        _dump_docs_to_cache(referenced_docs, cache_path)
+        return referenced_docs
+
+
+def _load_and_cache_documents_from_dataset(
+    dataset_name: str,
+    verbose: bool = True,
+    target_files: set[str] | None = None,
 ) -> list[SourceDocument]:
     """Load documents from a dataset's index.csv and process them.
 
@@ -219,15 +314,6 @@ def load_documents_from_dataset(
 
     cache_path = dataset_dir / "documents_cache.json"
 
-    def _collect_file_mtimes(entries: list[dict]) -> dict[str, float]:
-        mtimes: dict[str, float] = {}
-        for entry in entries:
-            filename = entry["title"] + entry["extension"]
-            fpath = documents_dir / filename
-            if fpath.exists():
-                mtimes[filename] = fpath.stat().st_mtime
-        return mtimes
-
     # Load index.csv to get document metadata
     doc_entries = []
     try:
@@ -244,31 +330,6 @@ def load_documents_from_dataset(
     except Exception:
         return []
 
-    if use_cache and target_files is None and cache_path.exists():
-        try:
-            with open(cache_path, encoding="utf-8") as f:
-                cache = json.load(f)
-
-            print("Cache found. Validating cache against current files...")
-
-            index_mtime = index_file.stat().st_mtime
-            cached_index_mtime = cache.get("index_mtime")
-            cached_mtimes = cache.get("files_mtime", {})
-            current_mtimes = _collect_file_mtimes(doc_entries)
-
-            if cached_index_mtime == index_mtime and cached_mtimes == current_mtimes:
-                print("Cache is valid. Loading documents from cache...")
-                cached_docs = cache.get("documents", [])
-                docs = [SourceDocument(**doc) for doc in cached_docs]
-                # Apply reference resolution if resolver is provided
-                if reference_resolver is not None:
-                    docs = [_resolve_document_content(doc, reference_resolver) for doc in docs]
-                return docs
-        except Exception:
-            pass
-
-    if use_cache:
-        print("Cache not found or invalid. Loading documents from dataset...")
     # Filter entries if target_files specified
     if target_files is not None:
         doc_entries = [entry for entry in doc_entries if entry["title"] in target_files]
@@ -306,7 +367,6 @@ def load_documents_from_dataset(
                     labels=[],
                     pages_content=[content],
                 )
-                doc = _resolve_document_content(doc, reference_resolver)
                 docs.append(doc)
             elif extension.lower() == ".md":
                 with open(fpath, encoding="utf-8") as f:
@@ -320,7 +380,6 @@ def load_documents_from_dataset(
                     labels=[],
                     pages_content=[content],
                 )
-                doc = _resolve_document_content(doc, reference_resolver)
                 docs.append(doc)
             elif extension.lower() == ".pdf":
                 import pdfplumber
@@ -356,23 +415,11 @@ def load_documents_from_dataset(
                     description="",
                     labels=[],
                 )
-                doc = _resolve_document_content(doc, reference_resolver)
                 # Note: page_numbers tracking removed as it's not part of SourceDocument
                 docs.append(doc)
         except Exception as e:
             raise ValueError(e)
 
-    if use_cache and target_files is None:
-        try:
-            print("Saving documents to cache for future reuse...")
-            cache = {
-                "index_mtime": index_file.stat().st_mtime,
-                "files_mtime": _collect_file_mtimes(doc_entries),
-                "documents": [doc.model_dump() for doc in docs],
-            }
-            with open(cache_path, "w", encoding="utf-8") as f:
-                json.dump(cache, f)
-        except Exception:
-            pass
+    _dump_docs_to_cache(docs, cache_path)
 
     return docs

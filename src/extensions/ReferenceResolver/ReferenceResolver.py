@@ -120,6 +120,7 @@ class ReferenceResolver:
             Text with all pronouns and implicit references resolved, or
             the original text if resolution fails.
         """
+        print("Resolving references in text {" + text[:50] + ("..." if len(text) > 50 else "") + "}")
         if not text or not text.strip():
             return text
 

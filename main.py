@@ -2,6 +2,7 @@
 
 
 from src.datasets.datasets import load_documents_from_dataset
+from src.extensions.ReferenceResolver import ReferenceResolver
 from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
 
 if __name__ == "__main__":
@@ -19,7 +20,7 @@ if __name__ == "__main__":
     for param, value in rag.__dict__.items():
         print(f"  {param}: {value}")
     print("Loading documents and initializing RAG index...")
-    documents = load_documents_from_dataset("paulgrahamQA", use_cache=True)
+    documents = load_documents_from_dataset("paulgrahamQA", refresh_cache=True, reference_resolver=ReferenceResolver())
     rag.initialize_from_documents(documents, authorize_cache_recycling=True)
     # Fake test of the RAG on a custom prompt:
     # question = "What is the main idea of the essay 'Hackers and Painters' by Paul Graham?"
