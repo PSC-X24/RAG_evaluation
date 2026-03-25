@@ -182,9 +182,9 @@ class Retriever:
         self.use_bm25_support = use_bm25_support_path_retrieval
         self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
         self.reworked_occurrence_summary_epsilon = kwargs.get("reworked_occurrence_summary_epsilon", 0.2)
-        assert (
-            self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1
-        ), "reworked_occurrence_summary_epsilon must be in [0, 1]"
+        assert self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1, (
+            "reworked_occurrence_summary_epsilon must be in [0, 1]"
+        )
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -478,11 +478,11 @@ class Retriever:
         self,
         entities: list[str],
         top_k: int,
-        max_path_len: int = 4,
-        paths_per_pair: int = 2,
-        alpha: float = 1.2,
-        beta: float = 0.1,
-        gamma: float = 1.0,
+        max_path_len: int,
+        paths_per_pair: int,
+        alpha: float,
+        beta: float,
+        gamma: float,
         use_bm25_support: bool | None = None,
         debug: bool = True,
     ) -> dict[str, list[str]]:
@@ -869,9 +869,9 @@ class Retriever:
         # Occurrence-based ranking: score candidates by total query-entity counts.
         assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
         # no duplicates
-        assert len(candidate_chunk_ids) == len(
-            set(candidate_chunk_ids)
-        ), "There should be no duplicate chunk ids in candidate_chunk_ids."
+        assert len(candidate_chunk_ids) == len(set(candidate_chunk_ids)), (
+            "There should be no duplicate chunk ids in candidate_chunk_ids."
+        )
         filtered_res = {}
         filtered_chunk_ids = []
         chunk_count = []
@@ -937,9 +937,9 @@ class Retriever:
         included_ids = set()
         for chunk_ids in filtered_res.values():
             included_ids.update(chunk_ids)
-        assert set(filtered_chunk_ids).issubset(
-            included_ids
-        ), "filtered_res is missing some ids from filtered_chunk_ids."
+        assert set(filtered_chunk_ids).issubset(included_ids), (
+            "filtered_res is missing some ids from filtered_chunk_ids."
+        )
 
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)
@@ -1000,9 +1000,9 @@ class Retriever:
             # step 2.2 (path): initialize the chunks by path-based retrieval.
             path_max_len = kwargs.get("path_max_len", 4)
             paths_per_pair = kwargs.get("paths_per_pair", 2)
-            path_alpha = kwargs.get("path_alpha", 1.0)
+            path_alpha = kwargs.get("path_alpha", 1.4)
             path_beta = kwargs.get("path_beta", 0.1)
-            path_gamma = kwargs.get("path_gamma", 0.1)
+            path_gamma = kwargs.get("path_gamma", 1)
             use_bm25_support = kwargs.get("use_bm25_support", None)
 
             local_res = self.path_retrieval(
