@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from src.architecture.RAG import RAG
-from src.extensions.Propositions import PropositionExtractor
 from src.pipelines.baselineChunker import BaselineChunker
 from src.pipelines.E2graphRAG.E2graph_IndexerRetriever import E2GraphIndexerRetriever
 from src.pipelines.mistralInference import MistralInference
+from src.pipelines.propositionChunker import PropositionChunker
 
 
 class E2GraphRAG(RAG):
@@ -29,9 +29,10 @@ class E2GraphRAG(RAG):
         use_legacy_query: bool = False,
         use_bm25_support_path_retrieval: bool = True,
         use_reworked_occurrence_scoring: bool = False,
-        proposition_extractor: PropositionExtractor | None = None,
+        chunk_as_propositions_list: bool = False,
     ) -> None:
-        chunker = BaselineChunker()
+        proposition_extractor = None  # Outdated usage, handled inside documents loading / chunking now.
+        chunker = BaselineChunker() if not chunk_as_propositions_list else PropositionChunker()
         indexer = E2GraphIndexerRetriever(
             cache_folder_name=cache_folder_name,
             summary_tree_clustering_strategy=summary_tree_clustering_strategy,

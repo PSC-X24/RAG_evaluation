@@ -8,6 +8,7 @@ from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
 
 if __name__ == "__main__":
     print("Initializing E2GraphRAG...")
+    USE_PROPOSITION_EXTRACTOR = False
     rag = E2GraphRAG(
         cache_folder_name="cache_E2graph_RAG_main",
         use_hyde_dense=False,
@@ -16,14 +17,14 @@ if __name__ == "__main__":
         use_bm25_support_path_retrieval=False,
         use_reworked_occurrence_scoring=False,
         summary_tree_clustering_strategy="entity-normalized",
-        proposition_extractor=None,
+        chunk_as_propositions_list=USE_PROPOSITION_EXTRACTOR,
     )
     print("Loading documents and initializing RAG index...")
     documents = load_documents_from_dataset(
         "paulgrahamQA",
         refresh_cache=True,
         reference_resolver=None,
-        proposition_extractor=None,
+        proposition_extractor=PropositionExtractor() if USE_PROPOSITION_EXTRACTOR else None,
         use_legacy_pdf_parser=False,
     )
     rag.initialize_from_documents(documents, authorize_cache_recycling=True)
