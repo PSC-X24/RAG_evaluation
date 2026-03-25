@@ -115,7 +115,9 @@ Methods (input -> output):
         4. Chunks are formatted into Chunk objects via format_res.
 """
 
+import os
 from collections import defaultdict
+from copy import deepcopy
 
 import faiss
 import networkx as nx
@@ -139,6 +141,12 @@ class Retriever:
         appearance_count: dict[str, int],
         nlp: Extractor,
         tokenizer: AutoTokenizer,
+        retrieval_start: str,
+        use_bm25_support_path_retrieval: bool,
+        use_hyde: bool,
+        use_reworked_occurrence_scoring: bool,
+        cache_folder: str | None = None,
+        use_cache: bool = False,
         **kwargs,
     ) -> None:
         """Initialize the Retriever with the given parameters.
@@ -160,6 +168,20 @@ class Retriever:
         # get the inverse index, i.e., chunk_id to noun index.
         self.inverse_index = self.get_inverse_index()
         self.nlp = nlp
+        assert use_hyde is False, "HyDE augmentation is not compatible with the legacy retriever."
+        retrieval_start = retrieval_start.lower()
+        assert retrieval_start == "local", (
+            "Invalid retrieval_start for legacy retriever; expected 'local', got '{retrieval_start}'"
+        )
+        self.retrieval_start = retrieval_start
+        assert use_bm25_support_path_retrieval is False, (
+            "BM25 support path retrieval is not compatible with the legacy retriever."
+        )
+        assert use_reworked_occurrence_scoring is False, (
+            "Reworked occurrence scoring is not compatible with the legacy retriever."
+        )
+        self.cache_folder = cache_folder
+        self.use_cache = use_cache
         # set up the parameters.
         self.device = kwargs.get("device", "cuda:0")
         self.merge_num = kwargs.get("merge_num", 5)
@@ -250,12 +272,29 @@ class Retriever:
         # build the faiss index.
         # only used when the dense retrieval is implemented.
         # return the faiss index.
+        cache_path = None
+        if self.cache_folder:
+            cache_path = os.path.join(self.cache_folder, "faiss.index")
+            if self.use_cache and os.path.exists(cache_path):
+                print("Loading FAISS index from cache...")
+                try:
+                    return faiss.read_index(cache_path)
+                except Exception as e:
+                    print(f"Failed to load FAISS index cache: {e}; rebuilding.")
         docs = self.collapse_tree
         doc_embeds = self.embedder.encode(docs, batch_size=16)
         # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
         vector_database.add(doc_embeds)  # type: ignore
+        if cache_path:
+            assert self.cache_folder
+            print("Saving FAISS index to cache...")
+            os.makedirs(self.cache_folder, exist_ok=True)
+            try:
+                faiss.write_index(vector_database, cache_path)
+            except Exception as e:
+                print(f"Failed to write FAISS index cache: {e}")
         return vector_database
 
     def index_mapping(self, entities: list):
@@ -355,13 +394,18 @@ class Retriever:
 
         return res
 
-    def format_res(self, res: dict[str, list[str]]) -> list[Chunk]:
+    def format_res(self, res: dict[str, list[str]], query_method_used: str) -> list[Chunk]:
         res_str = []
         for key, chunks in res.items():
             chunks = self.detect_contiguous_chunks(chunks)
             for chunk_list in chunks:
                 str_of_list = self.get_contiguous_chunks(chunk_list)
-                res_str.append(Chunk(content=str_of_list, metadata={"entity_key": key}))
+                res_str.append(
+                    Chunk(
+                        content=str_of_list,
+                        metadata={"entity_key": key, "leaf_ids": chunk_list, "query_method_used": query_method_used},
+                    )
+                )
         return res_str
 
     def local_retrieval(self, entities: list[str], shortest_path_k: int = 4) -> dict[str, list[str]]:
@@ -375,10 +419,13 @@ class Retriever:
         neighbor_nodes = self.merge_keys(init_chunk_ids)
         return neighbor_nodes
 
+    def faiss_query(self, query, top_k):
+        query_embed = self.embedder.encode(query).reshape(1, -1)
+        return self.faiss_index.search(query_embed, k=top_k)
+
     def dense_retrieval(self, query, k):
         # using dense retrieval to get the chunks.
-        query_embed = self.embedder.encode(query).reshape(1, -1)  # need (1, -1) for faiss.
-        _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=k)  # type: ignore
+        _, condidate_chunks_indexs = self.faiss_query(query, k)  # type: ignore
         # the normal faiss index return the (1, k) shape. squeeze it to (k,).
         condidate_chunks_indexs = condidate_chunks_indexs[0]
         condidate_chunk_ids = [self.collapse_tree_ids[i] for i in condidate_chunks_indexs]
@@ -503,21 +550,32 @@ class Retriever:
         return filtered_res
 
     def query(self, query, **kwargs):
+        debug = kwargs.get("debug", True)
+        top_k = kwargs.get("max_chunk_setting", 25)
+        retrieval_start = kwargs.get("retrieval_start", self.retrieval_start).lower()
+        assert retrieval_start == "local", (
+            f"Invalid retrieval_start for legacy retriever; expected 'local', got '{retrieval_start}'"
+        )
         # step 1: extract the Entities from the query.
         # reuse the naive_extract_graph function, which is used in the graph building process.
         entities = self.nlp.naive_extract_graph(query.split("\n")[0])
         entities = entities["nouns"]
+
+        if debug:
+            print("Running legacy query for E²GraphRAG.")
+            print(f"Extracted entities in the query: {entities}")
+            print(f"Retrieval start: {retrieval_start}")
 
         # step 2.0: set up the parameters.
         shortest_path_k = kwargs.get("shortest_path_k", 4)
 
         # step 2.1: short circuit, if there is no entity, then return the naive dense retrieval.
         if len(entities) == 0:
-            if kwargs.get("debug", True):
+            if debug:
                 print("No entities detected, using dense retrieval.")
-            chunk_ids = self.dense_retrieval(query, kwargs.get("max_chunk_setting", 25))
-            result = {"chunks": self.format_res(chunk_ids)}
-            if kwargs.get("debug", True):
+            chunk_ids = self.dense_retrieval(query, top_k)
+            result = {"chunks": self.format_res(chunk_ids, query_method_used="Dense Retrieval")}
+            if debug:
                 supplement_info = self._build_supplement_info(
                     chunk_ids,
                     entities,
@@ -544,42 +602,37 @@ class Retriever:
 
         # if the chunk count is 0, occurrence ranking.
         if chunk_count == 0:
-            if kwargs.get("debug", True):
+            if debug:
                 print("No chunks retrieved from local retrieval, using occurrence ranking.")
-            query_embed = self.embedder.encode(query).reshape(1, -1)
             # retrieve the top 2 k chunks.
-            _, condidate_chunks_indexs = self.faiss_index.search(query_embed, k=kwargs.get("max_chunk_setting", 25) * 2)  # type: ignore
+            _, condidate_chunks_indexs = self.faiss_query(query, top_k * 2)  # type: ignore
             condidate_chunks_indexs = condidate_chunks_indexs[0]
             condidate_chunk_ids = [self.collapse_tree_ids[i] for i in condidate_chunks_indexs]
-            filtered_chunk_ids = self.occurrence_ranking(
-                condidate_chunk_ids, entities, kwargs.get("max_chunk_setting", 25)
-            )
+            filtered_chunk_ids = self.occurrence_ranking(condidate_chunk_ids, entities, top_k)
             # return the entity_entityB: [chunk_id1, chunk_id2, ...]
-            res_str: list[Chunk] = self.format_res(filtered_chunk_ids)
+            res_str: list[Chunk] = self.format_res(filtered_chunk_ids, query_method_used="Occurrence Ranking")
 
             result = {"chunks": res_str}
-            if kwargs.get("debug", True):
+            if debug:
                 supplement_info = self._build_supplement_info(
                     filtered_chunk_ids,
                     entities,
                     filtered_chunk_ids,
                     list(filtered_chunk_ids.keys()),
-                    kwargs.get("max_chunk_setting", 25),
+                    top_k,
                     chunk_counts_history,
                 )
                 result.update(supplement_info)
                 result["retrieval_type"] = "Occurrence Rerank"  # type: ignore
             return result
 
-        if kwargs.get("debug", True):
+        if debug:
             print(
                 f"Initial chunk count from local retrieval: {chunk_count}, with shortest_path_k: {shortest_path_k}, between entities: {local_res.keys()}"
             )
 
-        while chunk_count > kwargs.get("max_chunk_setting", 25):
-            prev_local_res = {
-                i: [j for j in local_res[i]] for i in local_res
-            }  # TODO: si ça bug, remettre la deep copy ici
+        while chunk_count > top_k:
+            prev_local_res = deepcopy(local_res)
             # if the chunk count is larger than the max chunk setting
             # then change the setting, increase the min count and decrease the shortest path k.
             shortest_path_k -= 1
@@ -593,10 +646,10 @@ class Retriever:
         if chunk_count != 0:
             # format the result.
             print(f"BOTTOM2TOP: final chunk_count {chunk_count}")
-            res_str: list[Chunk] = self.format_res(local_res)
+            res_str: list[Chunk] = self.format_res(local_res, query_method_used="Local Retrieval")
 
             result = {"chunks": res_str}
-            if kwargs.get("debug", True):
+            if debug:
                 supplement_info = self._build_supplement_info(
                     local_res,
                     entities,
@@ -612,18 +665,18 @@ class Retriever:
             return result
         # the previous local result is not empty, so we can use it as candidate chunks.
         candidate_chunks = prev_local_res
-        res_ids = self.entityaware_filter(candidate_chunks, entities, kwargs.get("max_chunk_setting", 25))
+        res_ids = self.entityaware_filter(candidate_chunks, entities, top_k)
         chunk_count = self._count_chunks(res_ids)
-        res_str: list[Chunk] = self.format_res(res_ids)
+        res_str: list[Chunk] = self.format_res(res_ids, query_method_used="EntityAware Filter")
         result = {"chunks": res_str}
         result["chunk_counts_history"] = chunk_counts_history
-        if kwargs.get("debug", True):
+        if debug:
             supplement_info = self._build_supplement_info(
                 res_ids,
                 entities,
                 res_ids,
                 list(res_ids.keys()),
-                25,
+                top_k,
                 chunk_counts_history,
             )
             result.update(supplement_info)
