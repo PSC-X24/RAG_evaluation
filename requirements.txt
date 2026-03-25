@@ -4,6 +4,7 @@ pydantic
 langchain_core
 rich
 pdfplumber
+pymupdf
 mistralai
 dotenv
 huggingface_hub

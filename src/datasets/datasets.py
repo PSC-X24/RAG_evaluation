@@ -203,10 +203,11 @@ def _load_cache(
 
 def load_documents_from_dataset(
     dataset_name: str,
+    refresh_cache: bool,
+    reference_resolver: "ReferenceResolver | None",
+    use_legacy_pdf_parser: bool,
     verbose: bool = True,
     target_files: set[str] | None = None,
-    refresh_cache: bool = False,
-    reference_resolver: "ReferenceResolver | None" = None,
 ) -> list[SourceDocument]:
     """Load documents from a dataset's index.csv and process them."""
 
@@ -232,7 +233,9 @@ def load_documents_from_dataset(
         if refresh_cache:
             print("Refresh cache requested. Reprocessing documents...")
             # caches inside the function
-            return _load_and_cache_documents_from_dataset(dataset_name, verbose=verbose, target_files=target_files)
+            return _load_and_cache_documents_from_dataset(
+                dataset_name, verbose=verbose, target_files=target_files, use_legacy_pdf_parser=use_legacy_pdf_parser
+            )
 
         get_cached_docs = _load_cache(cache_path) if cache_path.exists() else None
         if get_cached_docs is not None:
@@ -241,7 +244,9 @@ def load_documents_from_dataset(
 
         print("Cache not found or invalid. Loading and processing documents...")
         # caches inside the function
-        return _load_and_cache_documents_from_dataset(dataset_name, verbose=verbose, target_files=target_files)
+        return _load_and_cache_documents_from_dataset(
+            dataset_name, verbose=verbose, target_files=target_files, use_legacy_pdf_parser=use_legacy_pdf_parser
+        )
 
     else:
         cache_dir = dataset_dir / "cache_reference_resolver"
@@ -251,7 +256,7 @@ def load_documents_from_dataset(
         if refresh_cache:
             print("Refresh cache requested. Reprocessing documents with reference resolution...")
             not_referenced_docs = _load_and_cache_documents_from_dataset(
-                dataset_name, verbose=verbose, target_files=target_files
+                dataset_name, verbose=verbose, target_files=target_files, use_legacy_pdf_parser=use_legacy_pdf_parser
             )
             referenced_docs = [_resolve_document_content(doc, reference_resolver) for doc in not_referenced_docs]
             _dump_docs_to_cache(referenced_docs, cache_path)
@@ -266,7 +271,7 @@ def load_documents_from_dataset(
             "Cache with reference resolution not found or invalid. Loading and processing documents with reference resolution..."
         )
         not_referenced_docs = _load_and_cache_documents_from_dataset(
-            dataset_name, verbose=verbose, target_files=target_files
+            dataset_name, verbose=verbose, target_files=target_files, use_legacy_pdf_parser=use_legacy_pdf_parser
         )
         referenced_docs = [_resolve_document_content(doc, reference_resolver) for doc in not_referenced_docs]
         _dump_docs_to_cache(referenced_docs, cache_path)
@@ -277,6 +282,7 @@ def _load_and_cache_documents_from_dataset(
     dataset_name: str,
     verbose: bool = True,
     target_files: set[str] | None = None,
+    use_legacy_pdf_parser: bool = False,
 ) -> list[SourceDocument]:
     """Load documents from a dataset's index.csv and process them.
 
@@ -381,7 +387,40 @@ def _load_and_cache_documents_from_dataset(
                     pages_content=[content],
                 )
                 docs.append(doc)
-            elif extension.lower() == ".pdf":
+            elif extension.lower() == ".pdf" and not use_legacy_pdf_parser:
+                import pymupdf
+
+                complete_text = ""
+                pages_content = []
+
+                with pymupdf.open(fpath) as pdf:
+                    pbar = tqdm(
+                        pdf,  # type: ignore
+                        total=pdf.page_count,
+                        desc=f"Parsing {title}",
+                        unit="page",
+                        leave=False,
+                        disable=not verbose,
+                        dynamic_ncols=True,
+                    )  # type: ignore
+                    for page in pbar:
+                        text = page.get_text("text")
+                        page_text = (text or "") + "\n"
+                        pages_content.append(page_text)
+                        complete_text += page_text
+
+                doc = SourceDocument(
+                    id=doc_id,
+                    title=title,
+                    extension=extension,
+                    complete_content=complete_text.strip(),
+                    pages_content=pages_content,
+                    description="",
+                    labels=[],
+                )
+                # Note: page_numbers tracking removed as it's not part of SourceDocument
+                docs.append(doc)
+            elif extension.lower() == ".pdf" and use_legacy_pdf_parser:
                 import pdfplumber
 
                 complete_text = ""
