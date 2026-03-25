@@ -2,6 +2,7 @@
 
 
 from src.datasets.datasets import load_documents_from_dataset
+from src.extensions.Propositions import PropositionExtractor  # noqa: F401
 from src.extensions.ReferenceResolver import ReferenceResolver  # noqa: F401
 from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
 
@@ -19,7 +20,11 @@ if __name__ == "__main__":
     )
     print("Loading documents and initializing RAG index...")
     documents = load_documents_from_dataset(
-        "paulgrahamQA", refresh_cache=False, reference_resolver=None, use_legacy_pdf_parser=False
+        "paulgrahamQA",
+        refresh_cache=True,
+        reference_resolver=None,
+        proposition_extractor=None,
+        use_legacy_pdf_parser=False,
     )
     rag.initialize_from_documents(documents, authorize_cache_recycling=True)
     # Fake test of the RAG on a custom prompt:

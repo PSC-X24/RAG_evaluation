@@ -14,6 +14,7 @@ from src.document_models import (
 )
 
 if TYPE_CHECKING:
+    from src.extensions.Propositions import PropositionExtractor
     from src.extensions.ReferenceResolver import ReferenceResolver
 
 DATA_DIR = Path("data")
@@ -205,11 +206,21 @@ def load_documents_from_dataset(
     dataset_name: str,
     refresh_cache: bool,
     reference_resolver: "ReferenceResolver | None",
+    proposition_extractor: "PropositionExtractor | None",
     use_legacy_pdf_parser: bool,
     verbose: bool = True,
     target_files: set[str] | None = None,
 ) -> list[SourceDocument]:
     """Load documents from a dataset's index.csv and process them."""
+
+    assert target_files is None, (
+        "Targeted files loading is not supported by new updates. Please set target_files to None."
+    )
+
+    if not refresh_cache:
+        print(
+            "WARNING: Using cached documents if available. If cache is available but for different settings, it will still be loaded. To change the reference resolver or proposition extractor, or to force reprocessing, set refresh_cache=True."
+        )
 
     if not (DATA_DIR / dataset_name).exists():
         raise ValueError(f"Dataset '{dataset_name}' not found in {DATA_DIR}")
@@ -226,6 +237,35 @@ def load_documents_from_dataset(
 
     if not index_file.exists():
         raise FileNotFoundError(f"Index file does not exist: {index_file}")
+
+    if proposition_extractor is not None:
+        cache_dir = dataset_dir / "cache_reference_resolver"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_path = cache_dir / "documents_in_propositions_cache.json"
+        if cache_path.exists() and not refresh_cache:
+            print("Cache with propositions is valid. Loading documents from cache...")
+            docs = _load_cache(cache_path)
+            if docs is not None:
+                print("Documents loaded from propositions cache successfully.")
+                return docs
+            else:
+                print("Failed to load documents from propositions cache. Proceeding to load and process documents.")
+        print("Loading and processing documents with proposition extraction...")
+        docs = load_documents_from_dataset(
+            dataset_name,
+            refresh_cache=refresh_cache,
+            reference_resolver=reference_resolver,
+            proposition_extractor=None,
+            use_legacy_pdf_parser=use_legacy_pdf_parser,
+            verbose=verbose,
+            target_files=target_files,
+        )
+        for doc in tqdm(docs, desc="Extracting propositions", unit="document", disable=not verbose, dynamic_ncols=True):
+            propositions = proposition_extractor.extract_propositions_from_full_text(doc.complete_content)
+            doc.complete_content = "\n".join(propositions)
+            doc.pages_content = None
+        _dump_docs_to_cache(docs, cache_path)
+        return docs
 
     if reference_resolver is None:
         cache_path = dataset_dir / "documents_cache.json"

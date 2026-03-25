@@ -288,3 +288,16 @@ class PropositionExtractor:
             if p.get("text", "").strip()
         ]
         return result or [chunk]
+
+    def extract_propositions_from_full_text(document: str):
+        """
+        Returns a list of self-contained propositions corresponding to the full document.
+
+        Cuts the text in sentence-aligned chunks, passing a few chunks for context and one to rewrite into propositions.
+
+        Propositions should NOT contain the \n character, since they will be joined using it.
+        """
+        raise NotImplementedError()
+        # Force remove \n
+        proposition = proposition.replace("\n", " ")
+        return proposition
