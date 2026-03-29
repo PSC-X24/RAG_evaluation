@@ -289,15 +289,58 @@ class PropositionExtractor:
         ]
         return result or [chunk]
 
-    def extract_propositions_from_full_text(document: str):
-        """
-        Returns a list of self-contained propositions corresponding to the full document.
+    def extract_propositions_from_full_text(self, document: str, entitites: list[str]) -> list[str]:
+        """Returns a list of self-contained propositions corresponding to the full document.
 
-        Cuts the text in sentence-aligned chunks, passing a few chunks for context and one to rewrite into propositions.
+        Cuts the text into chunks with sliding window context, extracts propositions from each,
+        and returns them as a flat list. Propositions should NOT contain the \\n character,
+        since they will be joined using it.
 
-        Propositions should NOT contain the \n character, since they will be joined using it.
+        Args:
+            document: The full document text to decompose into propositions.
+            entities: List of named entities to consider during proposition extraction.
+
+        Returns:
+            List of atomic propositions extracted from the entire document.
         """
-        raise NotImplementedError()
-        # Force remove \n
-        proposition = proposition.replace("\n", " ")
-        return proposition
+        from src.pipelines.baselineChunker import BaselineChunker
+
+        if not document or not document.strip():
+            return []
+
+        # Split document into non-overlapping chunks for context
+        chunks_no_overlap = BaselineChunker(
+            chunk_size=1000, overlap_size=0, use_page_breaks=False
+        )._chunk_text(document)
+
+        # Build sliding windows: each chunk gets context from up to 5 previous chunks
+        prev_n = 5
+        chunks_for_extraction: list[tuple[str, str]] = []
+        for i, chunk in enumerate(chunks_no_overlap):
+            if not chunk.strip():
+                continue
+            start = max(0, i - prev_n)
+            context = " ".join(chunks_no_overlap[start:i]).strip()
+            chunks_for_extraction.append((chunk, context))
+
+        # Extract propositions for each chunk with context
+        all_propositions: list[str] = []
+        for chunk, context in chunks_for_extraction:
+            # Build prompt with context
+            context_prefix = f"Context:\n{context}\n\n" if context else ""
+            if entitites:
+                prompt = context_prefix + self._build_entity_aware_prompt(chunk, entitites)
+            else:
+                prompt = context_prefix + self._build_prompt(chunk)
+
+            raw_response = self._call_llm_with_prompt([{"role": "user", "content": prompt}])
+
+            if raw_response:
+                propositions = self._parse_propositions(raw_response)
+                for prop in propositions:
+                    # Force remove \n to ensure propositions are single-line
+                    clean_prop = prop.replace("\n", " ").strip()
+                    if clean_prop:
+                        all_propositions.append(clean_prop)
+
+        return all_propositions

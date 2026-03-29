@@ -54,7 +54,7 @@ class ReferenceResolver:
     # Private helpers
     # ------------------------------------------------------------------
 
-    def _build_prompt(self, text: str) -> str:
+    def _build_prompt_without_context(self, text: str) -> str:
         """Build the reference resolution prompt for the LLM.
 
         The task is to rewrite the text so that every pronoun and implicit
@@ -73,6 +73,29 @@ class ReferenceResolver:
             "Rewritten text:"
         )
 
+    def _build_prompt_with_context(self, text: str, context: str) -> str:
+        """Build the reference resolution prompt for the LLM, including additional context.
+
+        The context provides additional information that may be needed to resolve
+        pronouns and implicit references. The LLM should use this context to
+        perform more accurate resolution.
+        """
+        return (
+            "Your task is to rewrite the following text to resolve all pronouns and implicit references, "
+            "using the provided context to help with resolution.\n"
+            "Rules:\n"
+            "  1. Replace every pronoun (he, she, it, they, them, I, we, etc.) with the explicit "
+            "entity name or noun phrase it refers to.\n"
+            "  2. Replace implicit references (this, that, these, those) with the explicit noun or noun phrase.\n"
+            "  3. Use the provided context to help resolve ambiguous references.\n"
+            "  4. Preserve the original meaning and structure of the text — do not add or remove content.\n"
+            "  5. Do not add explanations, comments, or preamble — output ONLY the rewritten text.\n"
+            "  6. Keep the same sentence structure and flow as the original.\n\n"
+            f"Context:\n{context}\n\n"
+            f"Text:\n{text}\n\n"
+            "Rewritten text:"
+        )
+    
     def _call_llm_with_prompt(self, messages: list[dict]) -> str:
         """Send messages to Mistral with exponential back-off on rate-limit errors.
 
@@ -97,14 +120,14 @@ class ReferenceResolver:
 
     def _call_llm(self, text: str) -> str:
         """Build prompt for reference resolution and call LLM."""
-        prompt = self._build_prompt(text)
+        prompt = self._build_prompt_without_context(text)
         return self._call_llm_with_prompt([{"role": "user", "content": prompt}])
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def resolve_references(self, text: str) -> str:
+    def resolve_references(self, text: str, context: str = None) -> str:
         """Resolve pronouns and implicit references in text.
 
         Replaces all pronouns and implicit references with explicit entity
@@ -123,10 +146,15 @@ class ReferenceResolver:
         print("Resolving references in text {" + text[:50] + ("..." if len(text) > 50 else "") + "}")
         if not text or not text.strip():
             return text
-
-        resolved_text = self._call_llm(text)
+        
+        if context:
+            prompt = self._build_prompt_with_context(text, context)
+        else:
+            prompt = self._build_prompt_without_context(text)
+        
+        resolved_text = self._call_llm_with_prompt([{"role": "user", "content": prompt}])
         if not resolved_text:
-            # LLM call failed — return original text
+            print("Reference resolution failed, returning original text.")
             return text
-
+        
         return resolved_text
