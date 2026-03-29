@@ -511,7 +511,7 @@ class Retriever:
         If ``debug`` is True, logs each step with truncation guards for large outputs.
         """
         max_pairs_log = 8
-        max_paths_log = 6
+        # max_paths_log = 6
         max_candidates_log = 8
         max_iters_log = 6
 

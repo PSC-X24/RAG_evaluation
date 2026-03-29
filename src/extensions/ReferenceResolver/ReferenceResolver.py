@@ -11,7 +11,7 @@ import os
 import time
 
 from dotenv import load_dotenv
-from mistralai import Mistral
+from mistralai.client import Mistral
 
 from src.classes import RateLimiter
 
@@ -95,7 +95,7 @@ class ReferenceResolver:
             f"Text:\n{text}\n\n"
             "Rewritten text:"
         )
-    
+
     def _call_llm_with_prompt(self, messages: list[dict]) -> str:
         """Send messages to Mistral with exponential back-off on rate-limit errors.
 
@@ -146,15 +146,15 @@ class ReferenceResolver:
         print("Resolving references in text {" + text[:50] + ("..." if len(text) > 50 else "") + "}")
         if not text or not text.strip():
             return text
-        
+
         if context:
             prompt = self._build_prompt_with_context(text, context)
         else:
             prompt = self._build_prompt_without_context(text)
-        
+
         resolved_text = self._call_llm_with_prompt([{"role": "user", "content": prompt}])
         if not resolved_text:
             print("Reference resolution failed, returning original text.")
             return text
-        
+
         return resolved_text

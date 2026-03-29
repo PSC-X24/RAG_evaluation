@@ -12,7 +12,7 @@ import re
 import time
 
 from dotenv import load_dotenv
-from mistralai import Mistral
+from mistralai.client import Mistral
 
 from src.architecture.Chunking import Chunk
 from src.classes import RateLimiter
@@ -289,7 +289,7 @@ class PropositionExtractor:
         ]
         return result or [chunk]
 
-    def extract_propositions_from_full_text(self, document: str, entitites: list[str]) -> list[str]:
+    def extract_propositions_from_full_text(self, document: str, entities: list[str] | None = None) -> list[str]:
         """Returns a list of self-contained propositions corresponding to the full document.
 
         Cuts the text into chunks with sliding window context, extracts propositions from each,
@@ -298,27 +298,26 @@ class PropositionExtractor:
 
         Args:
             document: The full document text to decompose into propositions.
-            entities: List of named entities to consider during proposition extraction.
+            entities: Optional list of named entities to consider during proposition extraction.
 
         Returns:
             List of atomic propositions extracted from the entire document.
         """
-        from src.pipelines.baselineChunker import BaselineChunker
-
         if not document or not document.strip():
             return []
 
-        # Split document into non-overlapping chunks for context
-        chunks_no_overlap = BaselineChunker(
-            chunk_size=1000, overlap_size=0, use_page_breaks=False
-        )._chunk_text(document)
+        # Split document into non-overlapping chunks (1000 char chunks for context)
+        chunk_size = 1000
+        chunks_no_overlap: list[str] = []
+        for i in range(0, len(document), chunk_size):
+            chunk = document[i : i + chunk_size].strip()
+            if chunk:
+                chunks_no_overlap.append(chunk)
 
         # Build sliding windows: each chunk gets context from up to 5 previous chunks
         prev_n = 5
         chunks_for_extraction: list[tuple[str, str]] = []
         for i, chunk in enumerate(chunks_no_overlap):
-            if not chunk.strip():
-                continue
             start = max(0, i - prev_n)
             context = " ".join(chunks_no_overlap[start:i]).strip()
             chunks_for_extraction.append((chunk, context))
@@ -328,8 +327,8 @@ class PropositionExtractor:
         for chunk, context in chunks_for_extraction:
             # Build prompt with context
             context_prefix = f"Context:\n{context}\n\n" if context else ""
-            if entitites:
-                prompt = context_prefix + self._build_entity_aware_prompt(chunk, entitites)
+            if entities:
+                prompt = context_prefix + self._build_entity_aware_prompt(chunk, entities)
             else:
                 prompt = context_prefix + self._build_prompt(chunk)
 

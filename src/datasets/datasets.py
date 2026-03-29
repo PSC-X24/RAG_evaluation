@@ -173,10 +173,10 @@ def _resolve_document_content(
 
     # Resolve the complete_content with full document context
     # This ensures pronouns and references are resolved correctly across the entire document
-    
-    chunks_no_overlap = BaselineChunker(
-        chunk_size=1000, overlap_size=0, use_page_breaks=False
-    )._chunk_text(doc.complete_content if doc.complete_content else "")
+
+    chunks_no_overlap = BaselineChunker(chunk_size=1000, overlap_size=0, use_page_breaks=False)._chunk_text(
+        doc.complete_content if doc.complete_content else ""
+    )
 
     # Build sliding windows that join up to 5 previous chunks (at most)
     prev_n = 5
@@ -185,11 +185,13 @@ def _resolve_document_content(
         if not chunk.strip():
             continue
         start = max(0, i - prev_n)
-        context = " ".join(chunks_no_overlap[start : i]).strip()
+        context = " ".join(chunks_no_overlap[start:i]).strip()
         if context:
             chunks_for_resolution.append([chunk, context])
 
-    resolved_chunks = [reference_resolver.resolve_references(chunk[0], context=chunk[1]) for chunk in chunks_for_resolution]
+    resolved_chunks = [
+        reference_resolver.resolve_references(chunk[0], context=chunk[1]) for chunk in chunks_for_resolution
+    ]
 
     # Reconstruct the document with resolved chunks
     resolved_doc = SourceDocument(

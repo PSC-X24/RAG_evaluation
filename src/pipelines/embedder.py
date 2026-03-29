@@ -3,7 +3,7 @@ from time import sleep, time
 
 import numpy as np
 from dotenv import load_dotenv
-from mistralai import Mistral
+from mistralai.client import Mistral
 
 
 class MistralEmbedder:

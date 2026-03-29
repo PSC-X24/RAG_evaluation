@@ -1,34 +1,28 @@
-from pathlib import Path
 import ast
 import json
 import os
 import re
-from typing import Any, Dict
-
 from pathlib import Path
+from typing import Any
 
 import pdfplumber
 from dotenv import load_dotenv
-from mistralai import Mistral
+from mistralai.client import Mistral
 
 current_dirpath = Path(__file__).resolve().parent
 
 
-class FeatureExtractor: 
+class FeatureExtractor:
     """
-        A class to extract fixed and well-described features from a given dataset documents.
-        Args:
-            - api_key (str | None): Mistral API key. If None, loaded from `.env` / environment as `MISTRAL_API_KEY`.
-            - model (str): Mistral chat model name.
-            - temperature (float): Temperature parameter for the LLM.
-            - language (str, optional): The query language, either 'ENG' or 'FR'. Defaults to "ENG".
+    A class to extract fixed and well-described features from a given dataset documents.
+    Args:
+        - api_key (str | None): Mistral API key. If None, loaded from `.env` / environment as `MISTRAL_API_KEY`.
+        - model (str): Mistral chat model name.
+        - temperature (float): Temperature parameter for the LLM.
+        - language (str, optional): The query language, either 'ENG' or 'FR'. Defaults to "ENG".
     """
-    def __init__(
-            self,
-            api_key: str | None,
-            temperature: float,
-            model: str = "mistral-medium",
-            language: str = 'ENG'):
+
+    def __init__(self, api_key: str | None, temperature: float, model: str = "mistral-medium", language: str = "ENG"):
         """
         Initialize a `FeatureExtractor` backed by the Mistral chat completion API.
 
@@ -54,9 +48,9 @@ class FeatureExtractor:
 
         self.client = Mistral(api_key=resolved_key)
 
-        with open(os.path.join(current_dirpath, "feature_extractor_prompts.json"), "r", encoding="utf-8") as f:
+        with open(os.path.join(current_dirpath, "feature_extractor_prompts.json"), encoding="utf-8") as f:
             self.prompts = json.load(f)
-        
+
     def _call_mistral(self, sys_msg: str, user_msg: str) -> dict | None:
         """
         Call the Mistral chat completion API with a system and user message.
@@ -93,12 +87,9 @@ class FeatureExtractor:
             print(f"[Mistral] API error : {e}")
             return None
 
-        
     def extract_features(
-            self, 
-            features_description: dict[str, str], 
-            document_title: str, 
-            document_content: str) -> dict:
+        self, features_description: dict[str, str], document_title: str, document_content: str
+    ) -> dict:
         """
         Extract fixed, well-defined features from a single document string.
 
@@ -117,25 +108,20 @@ class FeatureExtractor:
             Extracted feature values keyed by feature name, as returned by the model.
         """
 
-        sys_prompt = self.prompts[self.language].format(attributes = str(features_description))
+        sys_prompt = self.prompts[self.language].format(attributes=str(features_description))
 
-        if self.language == 'ENG':
+        if self.language == "ENG":
             user_prompt = f"""
                 - Here is the name of the document to analyze: {document_title}
-                
                 - Here is the content of the document to analyze:
-                
                 {document_content}
             """
         else:
             user_prompt = f"""
-                - Voici le nom du document à analyser : {document_title} 
-
-                - Voici le contenu du document à analyser : 
-
+                - Voici le nom du document à analyser : {document_title}
+                - Voici le contenu du document à analyser :
                 {document_content}
             """
-
 
         return self._call_mistral(sys_msg=sys_prompt, user_msg=user_prompt)
 
@@ -184,7 +170,7 @@ class FeatureExtractor:
         file_path: str | Path,
         features_description: dict[str, str],
         max_pages: int = 5,
-    ) -> Dict[str, Any] | None:
+    ) -> dict[str, Any] | None:
         """
         Extract features from a single file on disk, using only its first pages.
 
@@ -227,7 +213,7 @@ class FeatureExtractor:
         max_pages: int = 5,
         save_features: bool = True,
         reset_feature_table: bool = False,
-    ) -> Dict[str, Dict[str, Any] | None]:
+    ) -> dict[str, dict[str, Any] | None]:
         """
         Extract features for a single file or for all supported files in a directory.
 
@@ -256,7 +242,7 @@ class FeatureExtractor:
         the form `features_by_file_<path_root>.json`.
         """
         base_path = Path(path)
-        results: Dict[str, Dict[str, Any] | None] = {}
+        results: dict[str, dict[str, Any] | None] = {}
 
         if base_path.is_file():
             results[base_path.name] = self.extract_features_from_file(
@@ -268,9 +254,7 @@ class FeatureExtractor:
                     continue
                 if child.suffix.lower() not in {".pdf", ".txt", ".md", ".markdown"}:
                     continue
-                results[child.name] = self.extract_features_from_file(
-                    child, features_description, max_pages=max_pages
-                )
+                results[child.name] = self.extract_features_from_file(child, features_description, max_pages=max_pages)
         else:
             return results
 
@@ -287,10 +271,10 @@ class FeatureExtractor:
             feature_table_path = feature_table_dir / f"features_by_file_{table_key}.json"
 
             if reset_feature_table or not feature_table_path.exists():
-                features_table: Dict[str, Dict[str, Any] | None] = {}
+                features_table: dict[str, dict[str, Any] | None] = {}
             else:
                 try:
-                    with open(feature_table_path, "r", encoding="utf-8") as f:
+                    with open(feature_table_path, encoding="utf-8") as f:
                         features_table = json.load(f)
                 except json.JSONDecodeError:
                     features_table = {}

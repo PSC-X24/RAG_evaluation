@@ -10,7 +10,7 @@ import os
 import time
 
 from dotenv import load_dotenv
-from mistralai import Mistral
+from mistralai.client import Mistral
 
 from src.architecture.Chunking import Chunk
 from src.architecture.Inference import Inference
