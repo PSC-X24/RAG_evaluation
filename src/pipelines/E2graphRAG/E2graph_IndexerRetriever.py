@@ -15,7 +15,7 @@ from src.pipelines.E2graphRAG.build_summary_tree import build_tree, visualize_su
 from src.pipelines.E2graphRAG.extract_graph import SpacyExtractor, extract_graph
 from src.pipelines.E2graphRAG.legacy_query import Retriever as LegacyRetriever
 from src.pipelines.E2graphRAG.query import Retriever
-from src.pipelines.llm import llm_mistral_medium
+from src.pipelines.llm_client import get_default_llm
 from src.pipelines.tokenizer import tokenizer_mistral_7b
 
 
@@ -185,7 +185,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         use_reworked_occurrence_scoring: bool = False,
         proposition_extractor: PropositionExtractor | None = None,
     ):
-        self.llm = llm_mistral_medium()
+        self.llm = get_default_llm()
         self.tokenizer = tokenizer_mistral_7b()
         self.cache_folder = os.path.join(os.path.dirname(__file__), cache_folder_name)
         self.database: E2GraphDatabase = E2GraphDatabase(

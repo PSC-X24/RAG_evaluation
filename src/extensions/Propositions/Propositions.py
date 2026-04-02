@@ -7,45 +7,37 @@ that each proposition can be understood without any surrounding context.
 
 from __future__ import annotations
 
-import os
 import re
 import time
 
-from dotenv import load_dotenv
-from mistralai import Mistral
-
 from src.architecture.Chunking import Chunk
 from src.classes import RateLimiter
-
-load_dotenv()
-_DEFAULT_API_KEY = os.getenv("MISTRAL_API_KEY")
+from src.pipelines.llm_client import get_llm_client
 
 
 class PropositionExtractor:
     """Decomposes text chunks into atomic, context-independent propositions.
 
-    Each input chunk is sent to a Mistral LLM with a prompt that instructs
-    it to rewrite the text as a numbered list of short, self-contained
-    sentences.  Pronouns and implicit references are resolved so every
-    proposition stands alone.
+    Each input chunk is sent to an LLM with a prompt that instructs it to
+    rewrite the text as a numbered list of short, self-contained sentences.
+    Pronouns and implicit references are resolved so every proposition
+    stands alone.
 
     Args:
-        api_key: Mistral API key (defaults to MISTRAL_API_KEY env var).
-        model: Mistral model to use.
+        api_key: Deprecated, kept for backward compatibility. Ignored.
+        model: Chat model name forwarded to the LLM backend.
         max_retries: Number of retry attempts on transient API errors.
         max_calls_per_second: Rate-limit for API calls.
     """
 
     def __init__(
         self,
-        api_key: str = _DEFAULT_API_KEY,
+        api_key: str | None = None,
         model: str = "mistral-small-latest",
         max_retries: int = 3,
         max_calls_per_second: float = 0.5,
     ) -> None:
-        if not api_key:
-            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
-        self.client = Mistral(api_key=api_key)
+        self.client = get_llm_client()
         self.model = model
         self.max_retries = max_retries
         self.rate_limiter = RateLimiter(max_calls_per_second=max_calls_per_second)

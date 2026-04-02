@@ -7,23 +7,15 @@ retrieval queries. Adapted from MistralRAG inference patterns.
 
 from __future__ import annotations
 
-import os
 import time
-
-from dotenv import load_dotenv
-from mistralai import Mistral
 
 from src.architecture.QueryAugmenter import QueryAugmenter
 from src.classes import RateLimiter
-
-load_dotenv()
-api_key = os.getenv("MISTRAL_API_KEY")
-if not api_key:
-    raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
+from src.pipelines.llm_client import get_llm_client
 
 
 class HyDE(QueryAugmenter):
-    """HyDE query augmenter using Mistral LLM to generate hypothetical documents.
+    """HyDE query augmenter using an LLM to generate hypothetical documents.
 
     Generates one or more hypothetical document passages that could answer
     the user's query, then returns these as augmented queries for retrieval.
@@ -33,7 +25,7 @@ class HyDE(QueryAugmenter):
 
     def __init__(
         self,
-        api_key: str = api_key,
+        api_key: str | None = None,
         model: str = "mistral-small-latest",
         max_retries: int = 3,
         max_calls_per_second: float = 0.5,
@@ -42,16 +34,14 @@ class HyDE(QueryAugmenter):
         """Initialize HyDE augmenter.
 
         Args:
-            api_key: Mistral API key (defaults to MISTRAL_API_KEY env var).
-            model: Mistral model to use for generation (small models recommended for speed/cost).
+            api_key: Deprecated, kept for backward compatibility. Ignored.
+            model: Chat model name forwarded to the LLM backend.
             max_retries: Maximum number of retry attempts for API calls.
             max_calls_per_second: Rate limit for API calls.
             num_hypothetical_docs: Number of hypothetical documents to generate per query.
 
         """
-        if not api_key:
-            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
-        self.client = Mistral(api_key=api_key)
+        self.client = get_llm_client()
         self.model = model
         self.max_retries = max_retries
         self.rate_limiter = RateLimiter(max_calls_per_second=max_calls_per_second)

@@ -6,47 +6,45 @@ from pathlib import Path
 from typing import Any
 
 import pdfplumber
-from dotenv import load_dotenv
-from mistralai import Mistral
+
+from src.pipelines.llm_client import get_llm_client
 
 current_dirpath = Path(__file__).resolve().parent
 
 
 class FeatureExtractor:
     """
-    A class to extract fixed and well-described features from a given dataset documents.
-    Args:
-        - api_key (str | None): Mistral API key. If None, loaded from `.env` / environment as `MISTRAL_API_KEY`.
-        - model (str): Mistral chat model name.
-        - temperature (float): Temperature parameter for the LLM.
-        - language (str, optional): The query language, either 'ENG' or 'FR'. Defaults to "ENG".
+        A class to extract fixed and well-described features from a given dataset documents.
+        Args:
+            - api_key (str | None): Deprecated, kept for backward compatibility. Ignored.
+            - model (str): Chat model name forwarded to the LLM backend.
+            - temperature (float): Temperature parameter for the LLM.
+            - language (str, optional): The query language, either 'ENG' or 'FR'. Defaults to "ENG".
     """
-
-    def __init__(self, api_key: str | None, temperature: float, model: str = "mistral-medium", language: str = "ENG"):
+    def __init__(
+            self,
+            api_key: str | None = None,
+            temperature: float = 0.3,
+            model: str = "mistral-medium",
+            language: str = 'ENG'):
         """
-        Initialize a `FeatureExtractor` backed by the Mistral chat completion API.
+        Initialize a `FeatureExtractor` backed by the centralized LLM client.
 
         Parameters
         ----------
         api_key:
-            Optional Mistral API key. If `None`, `MISTRAL_API_KEY` is loaded from the environment or `.env`.
+            Deprecated, kept for backward compatibility. Ignored.
         temperature:
-            Sampling temperature for the Mistral model.
+            Sampling temperature for the model.
         model:
-            Name of the Mistral chat model to use (e.g. `"mistral-medium"`).
+            Name of the chat model to use (e.g. `"mistral-medium"`).
         language:
             Language of the prompts, `"ENG"` or `"FR"`.
         """
         self.language = language
         self.temperature = temperature
         self.model = model
-
-        load_dotenv()
-        resolved_key = api_key or os.getenv("MISTRAL_API_KEY")
-        if not resolved_key:
-            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
-
-        self.client = Mistral(api_key=resolved_key)
+        self.client = get_llm_client()
 
         with open(os.path.join(current_dirpath, "feature_extractor_prompts.json"), encoding="utf-8") as f:
             self.prompts = json.load(f)

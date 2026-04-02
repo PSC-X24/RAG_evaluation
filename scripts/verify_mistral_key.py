@@ -1,13 +1,7 @@
-import os
-
-from dotenv import load_dotenv
-from mistralai import Mistral
-
-load_dotenv()
-api_key = os.getenv("MISTRAL_API_KEY")
+from src.pipelines.llm_client import get_llm_client
 
 if __name__ == "__main__":
-    client = Mistral(api_key=api_key)
+    client = get_llm_client()
     messages = [{"role": "user", "content": "Say hello"}]
-    resp = client.chat.complete(model="mistral-medium", messages=messages)  # type: ignore
+    resp = client.chat.complete(model="mistral-medium", messages=messages)
     print(resp.choices[0].message.content)

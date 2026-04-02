@@ -28,7 +28,7 @@ Methods (input -> output):
         Used to build the FAISS index over the whole tree.
 
     _build_faiss_index() -> faiss.IndexFlatIP
-        Encodes every text in the collapsed tree with mistral_embedder,
+        Encodes every text in the collapsed tree with the embedding client,
         adds them to a FAISS inner-product index.  Returns the index.
 
     -- Core retrieval strategies --
@@ -127,7 +127,7 @@ from transformers import AutoTokenizer
 from src.architecture.Chunking import Chunk
 from src.pipelines.E2graphRAG.build_summary_tree import sequential_merge
 from src.pipelines.E2graphRAG.extract_graph import Extractor
-from src.pipelines.embedder import mistral_embedder
+from src.pipelines.embedding_client import get_embedder
 
 
 class Retriever:
@@ -188,7 +188,7 @@ class Retriever:
         self.min_count = kwargs.get("min_count", 2)
         self.overlap = kwargs.get("overlap", 100)
         self.tokenizer = tokenizer
-        self.embedder = mistral_embedder()
+        self.embedder = get_embedder()
         self.faiss_index = self._build_faiss_index()
 
     def __del__(self):
