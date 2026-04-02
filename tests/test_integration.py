@@ -83,7 +83,7 @@ def test_extract_and_cache_flow():
         complete_content="\n".join(propositions),  # Join with newlines
         description="Document with extracted propositions",
         labels=["reference_resolved"],
-        pages_content=None,  # Clear pages_content as in datasets.py
+        pages_content=[],  # Clear pages_content as in datasets.py
     )
 
     # Verify it can be cached (JSON serializable)
@@ -106,12 +106,13 @@ def test_extract_and_cache_flow():
     print("\n4. Testing rechunking of propositions...")
     from src.pipelines.baselineChunker import BaselineChunker
 
-    chunker = BaselineChunker(chunk_size=500, overlap_size=50, use_page_breaks=False)
-    chunks = chunker.chunk(reconstructed.complete_content)
+    chunker = BaselineChunker(chunk_size=500, use_page_breaks=False)
+    chunked_docs = chunker.chunk([reconstructed])
+    all_chunks = chunked_docs[0].chunks
 
-    print(f"   ✓ Propositions rechunked into {len(chunks)} chunks")
-    for i, chunk in enumerate(chunks[:3], 1):  # Show first 3
-        print(f"   - Chunk {i}: {chunk.content[:50]}...")
+    print(f"   ✓ Propositions rechunked into {len(all_chunks)} chunks")
+    for i, chunk in enumerate(all_chunks[:3], 1):  # Show first 3
+        print(f"   - Chunk {i}: {chunk.get_content()[:50]}...")
 
     print("\n" + "=" * 70)
     print("✅ ALL TESTS PASSED: extract → cache → rechunk works correctly!")
