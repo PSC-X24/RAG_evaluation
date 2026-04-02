@@ -7,7 +7,7 @@ from typing import Any
 
 import pdfplumber
 from dotenv import load_dotenv
-from mistralai.client import Mistral
+from mistralai import Mistral
 
 current_dirpath = Path(__file__).resolve().parent
 

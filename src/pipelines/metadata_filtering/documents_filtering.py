@@ -8,7 +8,7 @@ from typing import Any
 
 import pandas as pd
 from dotenv import load_dotenv
-from mistralai.client import Mistral
+from mistralai import Mistral
 
 current_dirpath = Path(__file__).resolve().parent
 

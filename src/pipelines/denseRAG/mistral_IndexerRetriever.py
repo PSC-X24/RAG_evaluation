@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import faiss
 import numpy as np
-from mistralai.client import Mistral
+from mistralai import Mistral
 
 from src.architecture.Chunking import Chunk
 from src.architecture.IndexRetrieve import Database, IndexerRetriever

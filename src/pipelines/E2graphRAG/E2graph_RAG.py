@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from src.architecture.RAG import RAG
 from src.pipelines.baselineChunker import BaselineChunker
 from src.pipelines.E2graphRAG.E2graph_IndexerRetriever import E2GraphIndexerRetriever
@@ -31,6 +33,7 @@ class E2GraphRAG(RAG):
         use_reworked_occurrence_scoring: bool = False,
         chunk_as_propositions_list: bool = False,
     ) -> None:
+        config: E2GraphRAGConfig | None = None
         proposition_extractor = None  # Outdated usage, handled inside documents loading / chunking now.
         chunker = BaselineChunker() if not chunk_as_propositions_list else PropositionChunker()
         indexer = E2GraphIndexerRetriever(
@@ -82,6 +85,15 @@ class E2GraphRAGConfig:
             ]
         )
 
+    def __str__(self) -> str:
+        return (
+            f"E2GraphRAGConfig(tree_clustering={self.summary_tree_clustering_strategy}, "
+            f"hyde={self.use_hyde_dense}, retrieval_start={self.retrieval_start}, "
+            f"legacy_query={self.use_legacy_query}, bm25_path_retrieval={self.use_bm25_support_path_retrieval}, "
+            f"rework_occurrence_score={self.use_reworked_occurrence_scoring}, "
+            f"proposition_list={self.chunk_as_propositions_list})"
+        )
+
     def cache_compatible_with(self, other: E2GraphRAGConfig) -> bool:
         """Check if this config is cache-compatible with another config.
 
@@ -128,12 +140,8 @@ class E2GraphRAGConfig:
             self.use_reworked_occurrence_scoring,
         )
 
-    def generate_rags(self) -> list[tuple[E2GraphRAG, bool]]:
-        """Generate E2GraphRAG instances from this config, iterating over None values.
-
-        Each pair in the returned list is (E2GraphRAG instance, is_cache_compatible_with_previous_instance).
-        The bool corresponds to "can_recycle_cache" in initialize_from_documents.
-        """
+    def resolve_config(self) -> list[E2GraphRAGConfig]:
+        """Resolve all None parameter to a list of fully defined configs."""
 
         def _expand(value, options):
             return options if value is None else [value]
@@ -207,6 +215,19 @@ class E2GraphRAGConfig:
                 )
             )
 
+        return resolved_configs
+
+    def generate_rags(self, more_configs: list[E2GraphRAGConfig]) -> Iterator[tuple[E2GraphRAG, bool]]:
+        """
+        Generate E2GraphRAG instances from this config, iterating over None values.
+
+        Each pair in the returned list is (E2GraphRAG instance, is_cache_compatible_with_previous_instance).
+        The bool corresponds to "can_recycle_cache" in initialize_from_documents."""
+
+        resolved_configs = self.resolve_config()
+        for conf in more_configs:
+            resolved_configs += conf.resolve_config()
+
         cache_classes: list[list[E2GraphRAGConfig]] = []
         for config in resolved_configs:
             placed = False
@@ -222,7 +243,6 @@ class E2GraphRAGConfig:
         for group in cache_classes:
             ordered_configs.extend(sorted(group, key=lambda cfg: cfg.sort_key()))
 
-        results: list[tuple[E2GraphRAG, bool]] = []
         previous_config: E2GraphRAGConfig | None = None
         cache_folder_name = "cache_E2graphRAG_config"
         n_recycle_needed = 0
@@ -243,9 +263,9 @@ class E2GraphRAGConfig:
                 chunk_as_propositions_list=bool(config.chunk_as_propositions_list),
             )
 
-            results.append((rag, can_recycle_cache))
+            rag.config = config  # Attach config to the RAG instance for reference.
+
+            yield rag, can_recycle_cache
             previous_config = config
 
         assert n_recycle_needed == len(cache_classes), "Logic error in cache compatibility grouping."
-
-        return results

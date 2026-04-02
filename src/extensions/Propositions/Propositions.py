@@ -12,7 +12,7 @@ import re
 import time
 
 from dotenv import load_dotenv
-from mistralai.client import Mistral
+from mistralai import Mistral
 
 from src.architecture.Chunking import Chunk
 from src.classes import RateLimiter

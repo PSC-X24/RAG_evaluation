@@ -4,9 +4,31 @@
 from src.datasets.datasets import load_documents_from_dataset
 from src.extensions.Propositions import PropositionExtractor  # noqa: F401
 from src.extensions.ReferenceResolver import ReferenceResolver  # noqa: F401
-from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
+from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG, E2GraphRAGConfig
 
 if __name__ == "__main__":
+    print("Testing E2GraphConfig")
+    config1 = E2GraphRAGConfig(
+        summary_tree_clustering_strategy="entity-normalized",
+        use_hyde_dense=True,
+        retrieval_start=None,
+        use_legacy_query=False,
+        use_bm25_support_path_retrieval=False,
+        use_reworked_occurrence_scoring=True,
+        chunk_as_propositions_list=False,
+    )
+    config2 = E2GraphRAGConfig(
+        summary_tree_clustering_strategy=None,
+        use_hyde_dense=True,
+        retrieval_start="local",
+        use_legacy_query=False,
+        use_bm25_support_path_retrieval=False,
+        use_reworked_occurrence_scoring=True,
+        chunk_as_propositions_list=False,
+    )
+    rags = config2.generate_rags([config1])
+    for rag, can_recycle_cache in rags:
+        print(f"Generated RAG with config: {rag.config}, can_recycle_cache={can_recycle_cache}")
     print("Initializing E2GraphRAG...")
     USE_PROPOSITION_EXTRACTOR = False
     rag = E2GraphRAG(

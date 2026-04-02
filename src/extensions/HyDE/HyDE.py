@@ -11,7 +11,7 @@ import os
 import time
 
 from dotenv import load_dotenv
-from mistralai.client import Mistral
+from mistralai import Mistral
 
 from src.architecture.QueryAugmenter import QueryAugmenter
 from src.classes import RateLimiter
