@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 from dotenv import load_dotenv
 
+from src.pipelines.metadata_filtering.documents_filtering import DocumentFilter, features_map_to_dataframe
+from src.pipelines.metadata_filtering.features_generation import FeatureExtractor
+
 load_dotenv()
 
 # Ensure `src/` is importable when tests are run from repository root.
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
-
-from src.pipelines.metadata_filtering.documents_filtering import DocumentFilter, features_map_to_dataframe
-from src.pipelines.metadata_filtering.features_generation import FeatureExtractor
 
 
 @pytest.mark.skipif(
@@ -85,4 +85,3 @@ def test_metadata_filtering_feature_extractor_and_filtering_mistral_end_to_end()
     assert (filters is None) or isinstance(filters, dict)
     if filters:
         assert set(filters.keys()).issubset(set(attributes_description.keys()))
-

@@ -12,6 +12,7 @@ from src.document_models import (
     SourceDocument,
     ValidationScores,
 )
+from src.pipelines.baselineChunker import BaselineChunker
 
 if TYPE_CHECKING:
     from src.extensions.Propositions import PropositionExtractor
@@ -172,9 +173,36 @@ def _resolve_document_content(
 
     # Resolve the complete_content with full document context
     # This ensures pronouns and references are resolved correctly across the entire document
-    doc.complete_content = reference_resolver.resolve_references(doc.complete_content)
 
-    return doc
+    chunks_no_overlap = BaselineChunker(chunk_size=1000, overlap_size=0, use_page_breaks=False)._chunk_text(
+        doc.complete_content if doc.complete_content else ""
+    )
+
+    # Build sliding windows that join up to 5 previous chunks (at most)
+    prev_n = 5
+    chunks_for_resolution: list[str] = []
+    for i, chunk in enumerate(chunks_no_overlap):
+        if not chunk.strip():
+            continue
+        start = max(0, i - prev_n)
+        context = " ".join(chunks_no_overlap[start:i]).strip()
+        if context:
+            chunks_for_resolution.append([chunk, context])
+
+    resolved_chunks = [
+        reference_resolver.resolve_references(chunk[0], context=chunk[1]) for chunk in chunks_for_resolution
+    ]
+
+    # Reconstruct the document with resolved chunks
+    resolved_doc = SourceDocument(
+        id=doc.id,
+        complete_content="\n".join(resolved_chunks),
+        description="Document content with pronouns and references resolved for better context-independence.",
+        labels=doc.labels + ["reference_resolved"],
+        pages_content=None,  # Clear pages_content to avoid confusion, as page boundaries may not be preserved after resolution
+    )
+
+    return resolved_doc
 
 
 def _dump_docs_to_cache(docs: list[SourceDocument], cache_path: Path) -> None:
