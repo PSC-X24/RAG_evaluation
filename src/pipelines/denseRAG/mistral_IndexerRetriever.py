@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import faiss
 import numpy as np
-from mistralai import Mistral
 
 from src.architecture.Chunking import Chunk
 from src.architecture.IndexRetrieve import Database, IndexerRetriever
+from src.pipelines.embedding_client import get_embedder
 
 
 class InMemoryFaissDatabase(Database):
@@ -58,35 +58,22 @@ class MistralIndexerRetriever(IndexerRetriever):
 
     embedding_batch_size: int
 
-    def __init__(self, api_key: str, top_k: int = 5, embedding_batch_size: int = 10):
+    def __init__(self, api_key: str | None = None, top_k: int = 5, embedding_batch_size: int = 10):
         super().__init__(InMemoryFaissDatabase())
         self.embedding_batch_size = embedding_batch_size
-        self.client = Mistral(api_key=api_key)
+        self.embedder = get_embedder()
         self._stored_chunks: list[Chunk] = []
         self.top_k = top_k
         self.database: InMemoryFaissDatabase
 
     # Embedding helpers -------------------------------------------------
     def get_text_embedding(self, input: str) -> list[float]:
-        resp = self.client.embeddings.create(model="mistral-embed", inputs=[input])
-        if not resp.data[0].embedding:
-            raise ValueError("Received empty embedding from Mistral API.")
-        return resp.data[0].embedding
+        return self.embedder.embed(input, input_type="search_query")
 
     def get_text_embeddings_batch(self, inputs: list[str], batch_size: int | None = None) -> list[list[float]]:
         if batch_size is None:
             batch_size = self.embedding_batch_size
-        all_embeddings: list[list[float]] = []
-        for i in range(0, len(inputs), batch_size):
-            batch = inputs[i : i + batch_size]
-            try:
-                resp = self.client.embeddings.create(model="mistral-embed", inputs=batch)
-                if any(d.embedding is None for d in resp.data):
-                    raise ValueError("Received at least an empty embedding in batch from Mistral API.")
-                all_embeddings.extend([d.embedding for d in resp.data])  # type: ignore
-            except Exception:
-                all_embeddings.extend([[0.0] * 1024] * len(batch))
-        return all_embeddings
+        return self.embedder.embed_batch(inputs, batch_size=batch_size, input_type="search_document")
 
     # Indexing -----------------------------------------------------------
     def index(self, chunks: list[Chunk]):  # type: ignore[override]

@@ -64,7 +64,7 @@ from transformers import AutoTokenizer, Pipeline
 from src.pipelines.BM25.rank import score_bm25
 from src.pipelines.E2graphRAG.extract_graph import SpacyExtractor
 from src.pipelines.E2graphRAG.prompt_dict import Prompts
-from src.pipelines.embedder import mistral_embedder
+from src.pipelines.embedding_client import get_embedder
 
 
 def sequential_merge(chunks: list[str], tokenizer: AutoTokenizer, overlap: int) -> str:
@@ -149,7 +149,7 @@ def _cluster_ids(
     if strategy == "document":
         return [node_ids[i : i + cluster_size] for i in range(0, len(node_ids), cluster_size)]
     if strategy in ("k-means", "k-clusters"):
-        embedder = mistral_embedder()
+        embedder = get_embedder()
         texts = _merge_texts(cache, node_ids)
         embeddings = embedder.encode(texts, batch_size=16)
         k = max(2, math.ceil(len(node_ids) / cluster_size))
@@ -506,10 +506,10 @@ def visualize_summary_tree(
 
 
 if __name__ == "__main__":
-    from src.pipelines.llm import llm_mistral_medium
+    from src.pipelines.llm_client import get_default_llm
     from src.pipelines.tokenizer import tokenizer_mistral_7b
 
-    llm = llm_mistral_medium()
+    llm = get_default_llm()
     tokenizer = tokenizer_mistral_7b()
 
     # sample_text = [

@@ -6,8 +6,8 @@ import re
 from typing import Any, Dict, Mapping
 
 import pandas as pd
-from dotenv import load_dotenv
-from mistralai import Mistral
+
+from src.pipelines.llm_client import get_llm_client
 
 current_dirpath = Path(__file__).resolve().parent
 
@@ -77,13 +77,7 @@ class DocumentFilter:
 
         self.language = language
         self.temperature = temperature
-
-        load_dotenv()
-        resolved_key = api_key or os.getenv("MISTRAL_API_KEY")
-        if not resolved_key:
-            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
-
-        self.client = Mistral(api_key=resolved_key)
+        self.client = get_llm_client()
 
         # Accept either a DataFrame, the raw feature map produced by the extractor,
         # or a path to a JSON file containing that same feature map.

@@ -6,20 +6,12 @@ constructed from retrieved chunks and sent to the Mistral API.
 
 from __future__ import annotations
 
-import os
 import time
-
-from dotenv import load_dotenv
-from mistralai import Mistral
 
 from src.architecture.Chunking import Chunk
 from src.architecture.Inference import Inference
 from src.classes import RateLimiter
-
-load_dotenv()
-api_key = os.getenv("MISTRAL_API_KEY")
-if not api_key:
-    raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
+from src.pipelines.llm_client import get_llm_client
 
 
 class MistralInference(Inference):
@@ -27,12 +19,11 @@ class MistralInference(Inference):
 
     def __init__(
         self,
-        api_key: str = api_key,
         model: str = "mistral-medium",
         max_retries: int = 3,
         max_calls_per_second: float = 0.5,
     ):
-        self.client = Mistral(api_key=api_key)
+        self.client = get_llm_client()
         self.model = model
         self.max_retries = max_retries
         self.rate_limiter = RateLimiter(max_calls_per_second=max_calls_per_second)

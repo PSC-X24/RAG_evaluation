@@ -7,17 +7,10 @@ context-independent.
 
 from __future__ import annotations
 
-import os
 import time
 
-from dotenv import load_dotenv
-from mistralai import Mistral
-
 from src.classes import RateLimiter
-
-load_dotenv()
-_DEFAULT_API_KEY = os.getenv("MISTRAL_API_KEY")
-assert _DEFAULT_API_KEY, "MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file."
+from src.pipelines.llm_client import get_llm_client
 
 
 class ReferenceResolver:
@@ -30,22 +23,20 @@ class ReferenceResolver:
     proposition decomposers.
 
     Args:
-        api_key: Mistral API key (defaults to MISTRAL_API_KEY env var).
-        model: Mistral model to use.
+        api_key: Deprecated, kept for backward compatibility. Ignored.
+        model: Chat model name forwarded to the LLM backend.
         max_retries: Number of retry attempts on transient API errors.
         max_calls_per_second: Rate-limit for API calls.
     """
 
     def __init__(
         self,
-        api_key: str = _DEFAULT_API_KEY,
+        api_key: str | None = None,
         model: str = "mistral-small-latest",
         max_retries: int = 3,
         max_calls_per_second: float = 0.5,
     ) -> None:
-        if not api_key:
-            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
-        self.client = Mistral(api_key=api_key)
+        self.client = get_llm_client()
         self.model = model
         self.max_retries = max_retries
         self.rate_limiter = RateLimiter(max_calls_per_second=max_calls_per_second)

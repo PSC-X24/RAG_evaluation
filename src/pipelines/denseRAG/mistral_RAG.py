@@ -7,12 +7,8 @@ the legacy `mistralRAG.old.py` implementation.
 
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
-
-from dotenv import load_dotenv
 
 from src.architecture.RAG import RAG
 from src.classes import Document
@@ -20,9 +16,6 @@ from src.datasets.datasets import load_documents_from_dataset
 from src.pipelines.baselineChunker import BaselineChunker
 from src.pipelines.denseRAG.mistral_IndexerRetriever import MistralIndexerRetriever
 from src.pipelines.mistralInference import MistralInference
-
-if TYPE_CHECKING:
-    pass
 
 
 class MistralRAG(RAG):
@@ -40,14 +33,9 @@ class MistralRAG(RAG):
         top_k: int = 5,
         model: str = "mistral-medium",
     ):
-        load_dotenv()
-        api_key = os.getenv("MISTRAL_API_KEY")
-
-        if not api_key:
-            raise ValueError("MISTRAL_API_KEY not set. Export MISTRAL_API_KEY or place it in a .env file.")
         chunker: BaselineChunker = BaselineChunker(chunk_size=chunk_size)
-        indexer: MistralIndexerRetriever = MistralIndexerRetriever(api_key=api_key, top_k=top_k)
-        inference: MistralInference = MistralInference(api_key=api_key, model=model)
+        indexer: MistralIndexerRetriever = MistralIndexerRetriever(top_k=top_k)
+        inference: MistralInference = MistralInference(model=model)
         super().__init__(chunker, indexer, inference)
 
     # Convenience initialization from dataset ---------------------------
