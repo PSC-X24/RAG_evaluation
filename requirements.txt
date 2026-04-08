@@ -5,7 +5,7 @@ langchain_core
 rich
 pdfplumber
 pymupdf
-mistralai=1.10.1
+mistralai==1.10.1
 dotenv
 requests
 huggingface_hub
