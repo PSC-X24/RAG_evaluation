@@ -1,14 +1,25 @@
 import json
 import operator
+from pathlib import Path
 
-from src.pipelines.BM25.query import QueryProcessor
+import pytest
+
+from src.components.retrieval.bm25.query import QueryProcessor
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_QUERIES = _REPO_ROOT / "src" / "datasets" / "queries.json"
+_CORPUS = _REPO_ROOT / "src" / "datasets" / "corpus.json"
 
 
+@pytest.mark.skipif(
+    not (_QUERIES.is_file() and _CORPUS.is_file()),
+    reason="BM25 fixture JSON not in repo (queries.json / corpus.json)",
+)
 def test_bm25():
-    with open("src/datasets/queries.json", encoding="utf-8") as f:
+    with open(_QUERIES, encoding="utf-8") as f:
         queries = json.load(f)
 
-    with open("src/datasets/corpus.json", encoding="utf-8") as f:
+    with open(_CORPUS, encoding="utf-8") as f:
         corpus = json.load(f)
 
     proc = QueryProcessor(queries, corpus)

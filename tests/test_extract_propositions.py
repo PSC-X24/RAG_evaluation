@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.classes import RateLimiter
-from src.document_models import SourceDocument
-from src.extensions.Propositions import PropositionExtractor
+from src.components.augmentation.propositions import PropositionExtractor
+from src.core.models import SourceDocument
+from src.utils.inference import RateLimiter
 
 os.chdir(Path(__file__).parent.parent)
 sys.path.insert(0, str(Path(__file__).parent.parent))

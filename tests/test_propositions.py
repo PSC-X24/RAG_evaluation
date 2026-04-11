@@ -29,8 +29,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from src.architecture.Chunking import Chunk  # noqa: E402
-from src.extensions.Propositions import PropositionExtractor  # noqa: E402
+from src.components.augmentation.propositions import PropositionExtractor  # noqa: E402
+from src.core.architecture.chunking import Chunk  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -43,7 +43,7 @@ def _make_extractor() -> PropositionExtractor:
     extractor.client = MagicMock()
     extractor.model = "mistral-small-latest"
     extractor.max_retries = 3
-    from src.classes import RateLimiter
+    from src.utils.inference import RateLimiter
 
     extractor.rate_limiter = RateLimiter(max_calls_per_second=100)  # no waiting in tests
     return extractor
@@ -258,12 +258,12 @@ def _make_indexer_retriever(leaf_to_parent: dict[str, str]):
     # ruff: noqa: E402
     import sys
 
-    _e2g_module = "src.pipelines.E2graphRAG.E2graph_IndexerRetriever"
+    _e2g_module = "src.pipelines.e2graph_rag.e2graph_indexer_retriever"
     if _e2g_module not in sys.modules:
         with patch("spacy.load", return_value=MagicMock()):
-            from src.pipelines.E2graphRAG.E2graph_IndexerRetriever import E2GraphIndexerRetriever
+            from src.pipelines.e2graph_rag.e2graph_indexer_retriever import E2GraphIndexerRetriever
     else:
-        from src.pipelines.E2graphRAG.E2graph_IndexerRetriever import E2GraphIndexerRetriever  # noqa: PLC0415
+        from src.pipelines.e2graph_rag.e2graph_indexer_retriever import E2GraphIndexerRetriever  # noqa: PLC0415
     ir = E2GraphIndexerRetriever.__new__(E2GraphIndexerRetriever)
     ir._leaf_to_parent = dict(leaf_to_parent)
     return ir

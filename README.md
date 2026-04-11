@@ -2,29 +2,25 @@
 
 A simple framework for evaluating RAG (Retrieval-Augmented Generation) systems.
 
+## Contributing
+
+Read **[CONTRIBUTING.md](CONTRIBUTING.md)** for **layout** (`core` / `components` / `pipelines`), **import rules** (no top-level `src.components` barrel; explicit module paths), **naming** (snake_case files, PascalCase classes), **Ruff** (enabled rules and ignores in `pyproject.toml`), and **configuration** (secrets in **`.env`** now; non-secret defaults in a root **`config.yaml`** planned).
+
 ## Quick Start
 
-### Installation Tutorial
+### Installation Tutorial (uv only)
 
-**Step 1: Clone and Setup**
+**Step 1: Clone and setup with uv**
 ```bash
 # Clone the repository
 git clone <repository-url>
 cd RAG_evaluation
 
-# Create virtual environment
-python3 -m venv env
+# Create the project virtual environment (Python version from pyproject.toml)
+uv venv --seed
 
-# Activate virtual environment
-source env/bin/activate  # On macOS/Linux
-# OR
-env\Scripts\activate    # On Windows
-```
-
-**Step 2: Install Dependencies**
-```bash
-# Install required packages
-pip install -r requirements.txt
+# Install all project dependencies from pyproject.toml / uv.lock
+uv sync
 ```
 
 ### 2. API Keys
@@ -37,79 +33,75 @@ Get your API key from: https://console.mistral.ai/api-keys
 ### 3. Download Datasets
 Requires a hf token with read access to laive collections.
 ```bash
-pip install huggingface_hub
-hf auth login
-hf download laive/paulgrahamQA --repo-type=dataset --local-dir ./data/
-hf download laive/financeQA --repo-type=dataset --local-dir ./data/
+# Run CLI tools inside the uv environment
+uv run hf auth login
+uv run hf download laive/paulgrahamQA --repo-type=dataset --local-dir ./data/paulgrahamQA
+uv run hf download laive/financeQA --repo-type=dataset --local-dir ./data/financeQA
+# Or use the helper script:
+uv run python scripts/download_datasets.py --dataset paulgrahamQA financeQA
+# ViDoRe v3 subsets are also supported:
+uv run python scripts/download_datasets.py --dataset vidore_v3_hr
 ```
 
 ### 4. Run
 ```bash
-python main.py
+uv run python main.py
 ```
 
-## Usage
+### 5. Notes
+- This project is managed with `uv`; `requirements.txt` is intentionally not used.
+- On first execution, spaCy may download and install `en_core_web_lg`, which can take time and disk space (~400MB).
 
-The framework provides a simple interface for evaluating RAG systems:
+### 6. Run tests
+```bash
+# Run all tests
+uv run pytest
 
-- **Datasets**: Load evaluation datasets with questions and answers
-- **RAG Systems**: Implement and test different RAG architectures  
-- **Evaluation**: Compare RAG performance across different datasets
-
-## Project Structure
-
+# Run a specific test file
+uv run pytest tests/test_llm_client.py
 ```
+
+### 7. Target layout (`src/`)
+
+Implemented today: **`src/core/architecture/`** (RAG interfaces; modules are **snake_case**, e.g. `chunking`, `rag`, `index_retrieve`) and **`src/core/models/`** (datasets, documents, scores). **`RateLimiter`** lives in **`src/utils/inference/rate_limiter.py`** and is re-exported from **`src.core.models`**. Import from `src.core.architecture.<module>` and `src.core.models` (not the old `src.architecture` / `src.document_models` paths).
+
 src/
-├── baseline/          # RAG implementations
-├── datasets/          # Dataset loading utilities
-├── evaluation/        # Evaluation metrics
-└── utils/            # Configuration and utilities
-```
+  core/
+    architecture/        # chunking, index_retrieve, inference, rag, query_augmenter (interfaces)
+    models/              # RagDataset, SourceDocument, …
+  components/
+    chunking/            # BaselineChunker, PropositionChunker, tokenizer (see src.components.chunking)
+    embedding/           # embedding_client
+    inference/           # llm_client, mistralInference
+    retrieval/
+      bm25/
+      metadata_filtering/
+    augmentation/        # HyDE, ReferenceResolver, Propositions
+  pipelines/
+    dense_rag/           # snake_case modules: dense_rag.py, dense_indexer_retriever.py, …
+    e2graph_rag/         # e2graph_rag.py, e2graph_indexer_retriever.py, …
+  datasets/              # datasets use core/models objects
+    vidoreV3hr
+    vidoreV3energy
+    ...
+    financeQA
+    insuranceQA
+  evaluation/
+    __init__.py          # RetrievalMetricsEvaluator, binary_score, metric helpers
+    evaluator.py
+    llm_as_judge.py
+    metrics.py
+    prompt/                # judge prompts (e.g. en.json)
 
-## Data API Explaination
-### 1\. Source Data (Corpus)
 
-These classes represent the raw knowledge base that the RAG system will index.
+### 8 Changelog
 
-  * **`Document`**: Represents a complete source document (e.g., a PDF, a text file). It contains the full content (`complete_content`), metadata (`title`, `id`, `description`), and a pre-divided list of its pages (`pages_content`).
-  * **`DocumentChunk`**: Represents a single, indexable piece of a `Document`. This is the fundamental unit of retrieval. It links back to its parent `Document` via `document_id` and `document_title` and contains the `text_content` that will be vectorized and stored.
-
-### 2\. Base Q\&A Objects
-
-These are the simplest, most fundamental question and answer objects.
-
-  * **`RagQuestion`**: A basic wrapper for a question string.
-  * **`RagAnswer`**: A basic container for a RAG system's output, holding the generated `answer` (str) and the list of `retrieved_chunks` (list of str). It can optionally hold retrieval `Scores`.
-
-### 3\. Evaluation Dataset (Ground Truth)
-
-These classes extend the base Q\&A objects to build a "ground truth" test set. This is the *input* for the evaluation.
-
-  * **`ValidationScores`**: A helper model nested within `RagDatasetQuestion`. It stores human or AI-generated scores assessing the *quality of the question itself* (e.g., clarity, relevance).
-  * **`RagDatasetQuestion` (inherits from `RagQuestion`)**: This is the core "test case." It extends `RagQuestion` with critical ground truth information:
-      * `answer`: The *expected* or *ideal* answer.
-      * `relevant_chunks`: A list of the *expected* chunk IDs that the RAG *should* retrieve to answer the question.
-      * `id`: A unique identifier for the test case.
-      * `context`: The original context used to generate the question.
-      * `validation_scores`: An instance of `ValidationScores`.
-  * **`RagDataset`**: The complete evaluation dataset. It's a container holding metadata (name, version, description) and a dictionary of `RagDatasetQuestion` objects, keyed by their `id`.
-
-### 4\. Evaluation Results (RAG Output)
-
-These classes store the *actual* output from a RAG pipeline when run against a `RagDataset`. This is the *output* of the evaluation.
-
-  * **`Scores`**: A helper model nested within `RagAnswer` (and thus `RagDatasetAnswer`). It is a container for *retrieval metrics* (e.g., `precision`, `recall`, `ndcg`) that are calculated by comparing expected vs. actual retrieved chunks.
-  * **`RagDatasetAnswer` (inherits from `RagAnswer`)**: This object stores the RAG's *actual* response to a *specific* `RagDatasetQuestion`. It extends `RagAnswer` by:
-      * Adding `question_id` to link it back to the `RagDatasetQuestion` it answered.
-      * Adding `relevant_chunks` (copied from the question) to facilitate direct comparison with `retrieved_chunks` for scoring.
-  * **`RagDatasetAnswers`**: A container that aggregates all `RagDatasetAnswer` objects for a *single* `RagDataset`. It's essentially a dictionary of answers, keyed by `question_id`.
-  * **`RagDatasetResults`**: The top-level report object. It stores metadata about the RAG pipeline (`rag_name`, `version`) and a dictionary of `RagDatasetAnswers` objects, keyed by `dataset_name`. This allows a single report to contain results from multiple dataset evaluations.
-
------
-
-## Abstract Interface Summary
-
-  * **`RAG` (ABC)**: This is the abstract base class that defines the contract for any RAG pipeline implementation. It ensures that all RAG systems adhere to a standard interface for indexing and retrieval.
-      * `create_index_...()`: Abstract methods for creating the retrieval index from various sources (files, directories, datasets).
-      * `retrieve(question: RagQuestion)`: The method for a simple, single Q\&A operation.
-      * `retrieve_dataset(dataset: RagDataset)`: The core evaluation method. It must take a `RagDataset`, iterate through its questions, and return a `RagDatasetAnswers` object containing the pipeline's responses.
+- Added pytorch-like datasets management: from src.datasets import FinanceQA, VidoreV3Hr
+- Datasets can be downloaded in a consistent way in one line: FinanceQA(root="data", download=True)
+- Renamed MistralRAG to DenseRAG with backward compatibility
+- Added a notebook to show how to use datasets and run a basic RAG. useful to experiment with the few pipeline we have at the moment
+- Fixed setup problem, removed `requirements.txt`, `setup.py` and `python-version` since we only use uv for setup.
+- Fixed some tests which assumed existing data when not. TODO: add fixtures for meta data filtering tests (which is skipped for now)
+- Core refactor: `architecture` and `document_models` live under `src/core/`; imports use `src.core.architecture` and `src.core.models`.
+- Removed duplicate `core/models/classes.py` in favor of split modules; `RateLimiter` is implemented under `src/utils/inference/` and re-exported from `src.core.models`.
+- Phase 2: chunking, embedding, inference, retrieval, and augmentation live under `src/components/`; pipelines are `dense_rag/` and `e2graph_rag/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for import conventions.

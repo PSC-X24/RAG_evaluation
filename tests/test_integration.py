@@ -10,9 +10,9 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.classes import RateLimiter
-from src.document_models import SourceDocument
-from src.extensions.Propositions import PropositionExtractor
+from src.components.augmentation.propositions import PropositionExtractor
+from src.core.models import SourceDocument
+from src.utils.inference import RateLimiter
 
 # Ensure we're running from project root
 os.chdir(Path(__file__).parent.parent)
@@ -104,7 +104,7 @@ def test_extract_and_cache_flow():
 
     # 4. Verify chunking would work on reconstructed document
     print("\n4. Testing rechunking of propositions...")
-    from src.pipelines.baselineChunker import BaselineChunker
+    from src.components.chunking import BaselineChunker
 
     chunker = BaselineChunker(chunk_size=500, use_page_breaks=False)
     chunked_docs = chunker.chunk([reconstructed])

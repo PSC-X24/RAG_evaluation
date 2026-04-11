@@ -6,23 +6,23 @@ from typing import TYPE_CHECKING
 
 from tqdm import tqdm
 
-from src.document_models import (
+from src.components.chunking import BaselineChunker
+from src.core.models import (
     RagDataset,
     RagDatasetQuestion,
     SourceDocument,
     ValidationScores,
 )
-from src.pipelines.baselineChunker import BaselineChunker
 
 if TYPE_CHECKING:
-    from src.extensions.Propositions import PropositionExtractor
-    from src.extensions.ReferenceResolver import ReferenceResolver
+    from src.components.augmentation.propositions import PropositionExtractor
+    from src.components.augmentation.reference_resolver import ReferenceResolver
 
 DATA_DIR = Path("data")
 DATASET_JSON_FILENAME = "dataset.json"
 
 
-def load_dataset(dataset_name: str) -> RagDataset | None:
+def load_dataset(dataset_name: str, data_dir: Path = DATA_DIR) -> RagDataset | None:
     """Load a dataset from its JSON file.
 
     Args:
@@ -38,11 +38,11 @@ def load_dataset(dataset_name: str) -> RagDataset | None:
 
     """
     # Check if dataset directory exists
-    if not (DATA_DIR / dataset_name).exists():
-        raise ValueError(f"Dataset '{dataset_name}' not found in {DATA_DIR}")
+    if not (data_dir / dataset_name).exists():
+        raise ValueError(f"Dataset '{dataset_name}' not found in {data_dir}")
 
     # Construct path to dataset.json
-    dataset_path = DATA_DIR / dataset_name / DATASET_JSON_FILENAME
+    dataset_path = data_dir / dataset_name / DATASET_JSON_FILENAME
 
     if not dataset_path.exists():
         raise FileNotFoundError(f"Dataset file not found: {dataset_path}")
@@ -71,6 +71,7 @@ def load_dataset(dataset_name: str) -> RagDataset | None:
             reviewed_by_human=dataset_info.get("reviewed_by_human", False),
             total_questions=len(questions),
             questions=questions,
+            lang=dataset_info.get("lang", "en"),
         )
 
         return dataset
@@ -232,10 +233,10 @@ def _load_cache(
 
 def load_documents_from_dataset(
     dataset_name: str,
-    refresh_cache: bool,
     reference_resolver: "ReferenceResolver | None",
     proposition_extractor: "PropositionExtractor | None",
-    use_legacy_pdf_parser: bool,
+    refresh_cache: bool = False,
+    use_legacy_pdf_parser: bool = False,
     verbose: bool = True,
     target_files: set[str] | None = None,
 ) -> list[SourceDocument]:
