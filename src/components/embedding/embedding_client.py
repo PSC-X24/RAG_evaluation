@@ -20,6 +20,7 @@ class EmbeddingClient:
     def __init__(
         self,
         *,
+        enforce_azure: bool = True,
         azure_endpoint: str | None = None,
         azure_api_key: str | None = None,
         azure_model: str | None = None,
@@ -34,12 +35,16 @@ class EmbeddingClient:
         self._fallback_model = None
         self._disable_azure_provider = False
         self._active_provider_type: type[EmbeddingClient] | None = None
+        self._enforce_azure = enforce_azure
 
         self._providers: list[EmbeddingClient] = []
         if azure_endpoint and azure_api_key:
             self._providers.append(
                 CohereEmbeddingClient(endpoint=azure_endpoint, api_key=azure_api_key, model=azure_model)
             )
+        elif enforce_azure:
+            raise ValueError("Azure Cohere configuration is incomplete but enforce_azure is True.")
+
         if mistral_api_key:
             self._providers.append(MistralEmbeddingClient(api_key=mistral_api_key, model=mistral_model))
         self._local_provider = LocalEmbeddingClient(model_name=fallback_model_name)
@@ -69,13 +74,28 @@ class EmbeddingClient:
             dtype=np.float32,
         )
 
-    def embed_batch(self, texts: list[str], batch_size: int = 32, input_type: str = "search_document") -> list[list[float]]:
+    def embed_batch(
+        self, texts: list[str], batch_size: int = 32, input_type: str = "search_document"
+    ) -> list[list[float]]:
         """Embed a list of strings.
 
         This method guarantees a *stable embedding dimensionality* across the full list.
         It selects a single provider for the whole call; if that provider fails mid-way,
         the method retries from scratch with the next provider.
         """
+
+        if self._enforce_azure:
+            # If Azure is enforced, really enforce it
+            azure_client = None
+            for provider in self._providers:
+                if isinstance(provider, CohereEmbeddingClient):
+                    azure_client = provider
+                    break
+            if not azure_client:
+                raise RuntimeError("Azure Cohere provider not configured but enforce_azure is True.")
+            self._providers = [azure_client]  # keep only Azure provider
+            self._disable_azure_provider = False  # reset any previous Azure failure
+
         if not texts:
             return []
 
@@ -128,6 +148,7 @@ class EmbeddingClient:
             except Exception as exc:
                 if isinstance(provider, CohereEmbeddingClient):
                     # Keep a stable dimensionality by avoiding Azure Cohere after it fails once.
+                    raise RuntimeError(f"Azure Cohere embedding provider failed with error: {exc}. ")
                     self._disable_azure_provider = True
                 self._active_provider_type = None
                 last_exc = exc
@@ -156,6 +177,7 @@ class EmbeddingClient:
                     return provider.embed_batch(texts, batch_size=len(texts), input_type=input_type)
                 except Exception:
                     if isinstance(provider, CohereEmbeddingClient):
+                        raise ValueError("Azure Cohere provider failed on batch with error: {exc}.")
                         self._disable_azure_provider = True
                     self._active_provider_type = None
                     break
@@ -184,6 +206,7 @@ class EmbeddingClient:
                 if isinstance(provider, CohereEmbeddingClient):
                     # Stick to non-Azure providers after the first Azure failure to keep
                     # a stable embedding dimensionality across all batches.
+                    raise ValueError(f"Azure Cohere embedding provider failed with error: {exc}...")
                     self._disable_azure_provider = True
                 last_exc = exc
                 print(
@@ -344,6 +367,86 @@ class CohereEmbeddingClient(EmbeddingClient):
         return [item["embedding"] for item in items]
 
 
+class SimpleAzureEmbeddingClient:
+    """Minimal Azure Cohere embedding client with basic retries."""
+
+    def __init__(self, *, endpoint: str, api_key: str, model: str | None = None) -> None:
+        self._endpoint = endpoint
+        self._api_key = api_key
+        self._model = model
+        timeout_env = os.getenv("EMBEDDING_HTTP_TIMEOUT_SECONDS")
+        self._request_timeout_s = float(timeout_env) if timeout_env else 20.0
+        print("Initialized SimpleAzureEmbeddingClient with endpoint:", endpoint)
+
+    def embed(self, text: str, input_type: str = "search_query") -> list[float]:
+        return self.embed_batch([text], batch_size=1, input_type=input_type)[0]
+
+    def embed_batch(
+        self,
+        texts: list[str],
+        batch_size: int = 32,
+        input_type: str = "search_document",
+    ) -> list[list[float]]:
+        if not texts:
+            return []
+
+        all_embeddings: list[list[float]] = []
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+            last_exc: Exception | None = None
+            for attempt in range(1, 6):
+                try:
+                    all_embeddings.extend(self._azure_embed(batch, input_type))
+                    last_exc = None
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt < 5 and self._is_retryable_error(exc):
+                        EmbeddingClient._sleep_with_backoff(attempt)
+                        continue
+                    raise
+            if last_exc is not None:
+                raise last_exc
+
+        return all_embeddings
+
+    @staticmethod
+    def _map_input_type(input_type: str) -> str:
+        mapping = {
+            "search_query": "query",
+            "search_document": "document",
+            "query": "query",
+            "document": "document",
+            "text": "text",
+        }
+        return mapping.get(input_type, "text")
+
+    def _azure_embed(self, texts: list[str], input_type: str) -> list[list[float]]:
+        url = f"{self._endpoint}/v1/embeddings"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self._api_key}",
+        }
+        payload: dict = {"input": texts, "input_type": self._map_input_type(input_type)}
+        if self._model:
+            payload["model"] = self._model
+
+        resp = requests.post(url, headers=headers, json=payload, timeout=self._request_timeout_s)
+        resp.raise_for_status()
+        data = resp.json()
+
+        items = sorted(data["data"], key=lambda x: x["index"])
+        return [item["embedding"] for item in items]
+
+    @staticmethod
+    def _is_retryable_error(exc: Exception) -> bool:
+        if EmbeddingClient._is_rate_limit_error(exc) or EmbeddingClient._is_transient_network_error(exc):
+            return True
+        resp = getattr(exc, "response", None)
+        status = getattr(resp, "status_code", None)
+        return isinstance(status, int) and 500 <= status < 600
+
+
 class MistralEmbeddingClient(EmbeddingClient):
     """Mistral embeddings provider."""
 
@@ -352,7 +455,7 @@ class MistralEmbeddingClient(EmbeddingClient):
         self._mistral_model = model
 
     def _embed_batch_impl(self, texts: list[str], input_type: str) -> list[list[float]]:
-        _ = input_type # mistral does not use that
+        _ = input_type  # mistral does not use that
         resp = self._mistral.embeddings.create(model=self._mistral_model, inputs=texts)
         return [item.embedding for item in resp.data]
 
@@ -377,7 +480,7 @@ class LocalEmbeddingClient(EmbeddingClient):
         return embeddings.tolist()
 
     def _embed_batch_impl(self, texts: list[str], input_type: str) -> list[list[float]]:
-        _ = input_type # not used by spacy
+        _ = input_type  # not used by spacy
         return self._local_embed(texts)
 
 
@@ -393,11 +496,6 @@ def get_embedder() -> EmbeddingClient:
     cohere_model = os.getenv("AZURE_COHERE_MODEL")
     mistral_key = os.getenv("MISTRAL_API_KEY")
     mistral_model = os.getenv("MISTRAL_EMBEDDING_MODEL") or "mistral-embed"
-    return EmbeddingClient(
-        azure_endpoint=cohere_endpoint,
-        azure_api_key=cohere_key,
-        azure_model=cohere_model,
-        mistral_api_key=mistral_key,
-        mistral_model=mistral_model,
-        fallback_model_name="sentence-transformers/all-MiniLM-L6-v2",
-    )
+    if not cohere_key or not cohere_endpoint or not cohere_model:
+        print("Azure Cohere configuration not found in environment variables, using local fallback only.")
+    return SimpleAzureEmbeddingClient(endpoint=cohere_endpoint, api_key=cohere_key, model=cohere_model)

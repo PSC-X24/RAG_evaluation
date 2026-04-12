@@ -22,16 +22,20 @@ class BaselineChunker(Chunker):
     - Returns a list of ChunkedDocument objects, each containing TextChunk objects.
     """
 
-    def __init__(self, chunk_size: int = 1024, use_page_breaks: bool = False):
+    def __init__(self, chunk_size: int = 1024, overlap_size: int | None = None, use_page_breaks: bool = False):
         """Initialize the baseline chunker.
 
         Args:
                 chunk_size: Size of each chunk in characters.
+                overlap_size: Size of the overlap between chunks.
                 use_page_breaks: Whether to chunk per page when pages_content is available. Average good value is 128-512 token so around 4x that in characters: 512-2048.
 
         """
         self.chunk_size = chunk_size
-        self.overlap_size = chunk_size // 10  # 10% overlap to preserve context across chunk boundaries
+        if overlap_size is not None:
+            self.overlap_size = overlap_size
+        else:
+            self.overlap_size = chunk_size // 10  # 10% overlap to preserve context across chunk boundaries
         self.use_page_breaks = use_page_breaks
 
     def overlap(self) -> int:
@@ -41,7 +45,7 @@ class BaselineChunker(Chunker):
     def _chunk_text(
         self,
         text: str,
-        base_meta: dict,
+        base_meta: dict | None = None,
         document_id: int | None = None,
         document_title: str | None = None,
         page_span: list[int] | None = None,
@@ -65,7 +69,7 @@ class BaselineChunker(Chunker):
                 i : i + self.chunk_size + self.overlap_size
             ]  # overlap with next chunk to preserve context across boundaries
             if part.strip():
-                chunk_meta = dict(base_meta)
+                chunk_meta = dict(base_meta) if base_meta is not None else {}
                 chunk_meta["offset_start"] = i
                 chunk_meta["offset_end"] = i + len(part)
                 chunk_meta["overlap"] = self.overlap_size  # for evaluation purposes

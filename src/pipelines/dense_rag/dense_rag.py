@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.components.chunking import BaselineChunker
+from src.components.chunking import BaselineChunker, PropositionChunker
 from src.components.embedding.embedding_client import EmbeddingClient
 from src.components.inference.mistral_inference import MistralInference
 from src.core.architecture.index_retrieve import IndexerRetriever
@@ -35,12 +35,14 @@ class DenseRAG(RAG):
         embedder: EmbeddingClient | None = None,
         inference: Inference | None = None,
         indexer_retriever: IndexerRetriever | None = None,
+        chunk_as_propositions_list: bool = False,
     ) -> None:
-        chunker: BaselineChunker = BaselineChunker(chunk_size=chunk_size)
+        chunker: BaselineChunker = (
+            BaselineChunker(chunk_size=chunk_size) if not chunk_as_propositions_list else PropositionChunker()
+        )
         indexer = indexer_retriever or DenseIndexerRetriever(top_k=top_k, embedder=embedder)
         infer = inference or MistralInference(model=model)
         super().__init__(chunker, indexer, infer)
 
 
 __all__ = ["DenseRAG"]
-
