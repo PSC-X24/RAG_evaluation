@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from src.components.inference.llm_client import get_llm_client
 from src.utils.inference import RateLimiter
@@ -319,17 +320,27 @@ class ReferenceResolver:
         texts: list[str],
         contexts: list[str | None] | None = None,
         batch_size: int = 5,
+        use_parallel: bool = False,
+        max_workers: int = 5,
     ) -> list[str]:
         """Resolve pronouns and references in multiple chunks efficiently via batching.
 
-        Processes multiple chunks in a single LLM call to reduce API overhead.
-        Intelligently splits into smaller batches if token count exceeds limits.
-        Applies smart context filtering: includes context only for chunks with pronouns.
+        Processes multiple chunks in batches via LLM calls. Batching alone provides
+        significant quality benefits (better context understanding). Parallelism is
+        disabled by default due to rate limiter constraints.
+
+        IMPORTANT: The rate limiter (max_calls_per_second=0.5) serializes all parallel
+        threads, making parallelism ineffective without significant refactoring. The batch
+        processing itself (combining 5 chunks) provides quality benefits and is always used.
 
         Args:
             texts: List of text chunks to resolve
             contexts: List of context strings (parallel to texts), or None for all chunks
-            batch_size: Maximum chunks per LLM call (default 5, tuned for ~7k tokens)
+            batch_size: Maximum chunks per LLM call (default 5)
+            use_parallel: If True, launch batch calls in parallel. DISABLED BY DEFAULT because
+                the global rate limiter serializes threads. Future: implement per-batch rate
+                limiting to enable true parallelism. (default False)
+            max_workers: Maximum parallel workers if use_parallel=True (default 5)
 
         Returns:
             List of resolved texts, same length as input texts, in original order.
@@ -347,9 +358,8 @@ class ReferenceResolver:
         # Convert empty contexts to None for consistency
         contexts = [c if c and c.strip() else None for c in contexts]
 
-        resolved_all = []
-
-        # Process in batches
+        # Build list of batches with their metadata
+        batches = []
         for batch_start in range(0, len(texts), batch_size):
             batch_end = min(batch_start + batch_size, len(texts))
             batch_texts = texts[batch_start:batch_end]
@@ -358,46 +368,114 @@ class ReferenceResolver:
             # Calculate actual batch size based on token limits
             actual_batch_size = self._calculate_max_batch_size(batch_texts, batch_contexts)
 
-            # If actual batch size is smaller, adjust and retry
+            # If actual batch size is smaller, recursively split
             if actual_batch_size < len(batch_texts):
-                # Recursively process smaller batches
                 resolved_batch = self.resolve_references_batch(
                     batch_texts,
                     batch_contexts,
                     batch_size=actual_batch_size,
+                    use_parallel=use_parallel,
+                    max_workers=max_workers,
                 )
-                resolved_all.extend(resolved_batch)
+                # Store as special "already_resolved" marker
+                batches.append((None, None, batch_start, batch_end, resolved_batch))
                 continue
 
-            # Build and send batch prompt
-            batch_prompt = self._build_batch_prompt(batch_texts, batch_contexts)
-            try:
-                response = self._call_llm_with_prompt([{"role": "user", "content": batch_prompt}])
+            batches.append((batch_texts, batch_contexts, batch_start, batch_end, None))
 
-                if response:
-                    # Parse response to extract resolved chunks
-                    resolved_batch = self._parse_batch_response(response, len(batch_texts))
+        # Process batches in parallel or sequentially
+        if use_parallel and len(batches) > 1:
+            resolved_all = self._process_batches_parallel(batches, max_workers)
+        else:
+            resolved_all = self._process_batches_sequential(batches)
 
-                    if resolved_batch and len(resolved_batch) == len(batch_texts):
-                        # Successful parse with full results
-                        resolved_all.extend(resolved_batch)
-                    else:
-                        # Parse failed or incomplete, fall back to originals for this batch
-                        print(
-                            f"Batch parsing incomplete (got {len(resolved_batch)}/{len(batch_texts)}), "
-                            f"falling back to sequential resolution for this batch..."
-                        )
-                        for text, context in zip(batch_texts, batch_contexts):
-                            resolved = self.resolve_references(text, context)
-                            resolved_all.append(resolved)
+        return resolved_all
+
+    def _process_batch_single(self, batch_texts: list[str], batch_contexts: list[str | None]) -> tuple[list[str], bool]:
+        """Process a single batch and return (resolved_texts, success)."""
+        batch_prompt = self._build_batch_prompt(batch_texts, batch_contexts)
+        try:
+            response = self._call_llm_with_prompt([{"role": "user", "content": batch_prompt}])
+
+            if response:
+                resolved_batch = self._parse_batch_response(response, len(batch_texts))
+                if resolved_batch and len(resolved_batch) == len(batch_texts):
+                    return (resolved_batch, True)
+
+            # Parse failed, fall back to sequential
+            return (batch_texts, False)
+
+        except Exception as e:
+            print(f"Batch resolution error: {e}")
+            return (batch_texts, False)
+
+    def _process_batches_sequential(self, batches: list) -> list[str]:
+        """Process batches sequentially (original behavior)."""
+        resolved_all = []
+
+        for batch_entry in batches:
+            if len(batch_entry) == 5 and batch_entry[4] is not None:
+                # Already resolved (from recursive split)
+                resolved_all.extend(batch_entry[4])
+            else:
+                batch_texts, batch_contexts, _start, _end, _ = batch_entry
+                resolved_batch, success = self._process_batch_single(batch_texts, batch_contexts)
+
+                if success:
+                    resolved_all.extend(resolved_batch)
                 else:
-                    # LLM call failed, fall back to originals
-                    print(f"Batch LLM call failed, falling back to originals for batch {batch_start}-{batch_end}...")
-                    resolved_all.extend(batch_texts)
+                    # Fall back to sequential per-chunk resolution
+                    for text, context in zip(batch_texts, batch_contexts):
+                        resolved = self.resolve_references(text, context)
+                        resolved_all.append(resolved)
 
-            except Exception as e:
-                # Unexpected error, fall back to originals
-                print(f"Batch resolution error: {e}. Falling back to originals...")
-                resolved_all.extend(batch_texts)
+        return resolved_all
+
+    def _process_batches_parallel(self, batches: list, max_workers: int) -> list[str]:
+        """Process batches in parallel using ThreadPoolExecutor.
+
+        NOTE: Parallelism is currently ineffective due to the global rate limiter
+        serializing all threads. This method exists for future optimization when
+        rate limiting is refactored to be per-batch.
+        """
+        resolved_all = [None] * sum(len(b[0]) for b in batches)
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            # Submit all batch jobs
+            future_to_batch = {}
+            for batch_entry in batches:
+                batch_texts, batch_contexts, batch_start, batch_end, already_resolved = batch_entry
+
+                if already_resolved is not None:
+                    # Already resolved (from recursive split) - store directly
+                    for j, text in enumerate(already_resolved):
+                        resolved_all[batch_start + j] = text
+                else:
+                    # Submit new batch for processing
+                    future = executor.submit(self._process_batch_single, batch_texts, batch_contexts)
+                    future_to_batch[future] = (batch_start, batch_texts, batch_contexts)
+
+            # Collect results as they complete
+            for future in as_completed(future_to_batch):
+                batch_start, batch_texts, batch_contexts = future_to_batch[future]
+                try:
+                    resolved_batch, success = future.result()
+
+                    if success:
+                        # Store in correct position
+                        for j, text in enumerate(resolved_batch):
+                            resolved_all[batch_start + j] = text
+                    else:
+                        # Fall back to sequential per-chunk resolution
+                        for j, (text, context) in enumerate(zip(batch_texts, batch_contexts)):
+                            resolved = self.resolve_references(text, context)
+                            resolved_all[batch_start + j] = resolved
+
+                except Exception as e:
+                    print(f"Parallel batch processing error: {e}")
+                    # Fall back to sequential resolution
+                    for j, (text, context) in enumerate(zip(batch_texts, batch_contexts)):
+                        resolved = self.resolve_references(text, context)
+                        resolved_all[batch_start + j] = resolved
 
         return resolved_all

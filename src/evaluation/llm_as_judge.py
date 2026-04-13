@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from src.components.inference.llm_client import LLMClient
@@ -244,42 +245,6 @@ def per_chunk_hit_score(
     return sum(scores) / len(scores)
 
 
-def _parse_batch_yes_no_scores(text: str, expected_count: int) -> list[float] | None:
-    """Parse numbered YES/NO responses from batch LLM output.
-
-    Handles formats like:
-      1: YES
-      2: NO
-      3: YES
-      ...
-
-    Args:
-        text: Raw LLM response text.
-        expected_count: Expected number of scores.
-
-    Returns:
-        List of 1.0/0.0 scores, or None if parsing fails.
-    """
-    cleaned = text.strip()
-    if not cleaned:
-        return None
-
-    scores: list[float] = []
-    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
-
-    for line in lines:
-        match = re.match(r"^(\d+)\s*[:\.)-]\s*(YES|NO)\b", line, flags=re.IGNORECASE)
-        if not match:
-            continue
-        score = _parse_yes_no(match.group(2))
-        if score is not None:
-            scores.append(score)
-
-    if len(scores) != expected_count:
-        return None
-    return scores
-
-
 def binary_score_batch(
     queries: list[str],
     answers: list[str],
@@ -291,18 +256,23 @@ def binary_score_batch(
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
 ) -> list[float]:
-    """Batch judge multiple query-answer pairs in single LLM calls.
+    """Batch judge multiple query-answer pairs with API-level parallelism.
 
-    Processes queries in batches, combining multiple Q-A pairs into one LLM call
-    to reduce API overhead. Returns a list of 1.0/0.0 scores in the same order
-    as the input queries.
+    Launches concurrent LLM API calls for each Q-A pair (up to batch_size calls
+    in parallel). Each pair is judged independently, then results are collected
+    and returned in the same order as inputs.
+
+    IMPORTANT: This function launches independent concurrent calls to the LLM API.
+    It is NOT prompt-level batching (combining multiple Q-As into single prompt).
+    Each Q-A pair makes its own independent API call. The concurrent nature allows
+    latency reduction: 5 calls in parallel complete in ~1x time vs 5x time sequentially.
 
     Args:
         queries: List of user questions.
         answers: List of candidate answers (same length as queries).
         chunks_list: List of chunk lists, one per query (same length as queries).
         llm: LLM client for API calls.
-        batch_size: Number of Q-A pairs per batch (default: 5).
+        batch_size: Max concurrent API calls (default: 5).
         use_llm: Must be True; included for API compatibility.
         model: Chat model ID passed to provider.
         prompt_path: JSON with judge prompts; default is src/evaluation/prompt/en.json.
@@ -335,59 +305,52 @@ def binary_score_batch(
             "Pass prompt_path= to an existing JSON file, or add the default under src/evaluation/prompt/."
         )
 
-    system, user_template = _load_prompts(path)
-    all_scores: list[float] = []
+    def _score_single(q: str, a: str, chunks: list[str]) -> float:
+        """Score a single Q-A pair and return score (index tracking via futures_to_indices)."""
+        # Create Chunk-like objects from strings
+        def make_chunk_obj(content: str):
+            class ChunkObj:
+                def get_content(self) -> str:
+                    return content
+            return ChunkObj()
 
-    # Process in batches
-    for batch_start in range(0, len(queries), batch_size):
-        batch_end = min(batch_start + batch_size, len(queries))
-        batch_queries = queries[batch_start:batch_end]
-        batch_answers = answers[batch_start:batch_end]
-        batch_chunks = chunks_list[batch_start:batch_end]
-
-        # Build batch prompt with [Item N] markers
-        batch_items = []
-        for i, (q, a, chunks) in enumerate(zip(batch_queries, batch_answers, batch_chunks), 1):
-            context = "\n\n---\n\n".join(chunks)
-            item_prompt = user_template.format(query=q, answer=a, context=context)
-            batch_items.append(f"[Item {i}]\n{item_prompt}")
-
-        batch_content = "\n\n---\n\n".join(batch_items)
-
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": batch_content},
-        ]
-
+        chunk_objs = [make_chunk_obj(c) for c in chunks]
         try:
-            resp = llm.chat.complete(model=model, messages=messages)
-            raw = resp.choices[0].message.content
-            if raw is None:
-                all_scores.extend([0.0] * len(batch_queries))
-                continue
+            score = binary_score(
+                q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path
+            )
+            return score
+        except Exception as e:
+            warnings.warn(
+                f"Error scoring Q-A pair: {e}. Returning 0.0.",
+                UserWarning,
+                stacklevel=3,
+            )
+            return 0.0
 
-            scores = _parse_batch_yes_no_scores(str(raw), expected_count=len(batch_queries))
-            if scores is None:
-                # Parse failure: fall back to sequential
+    all_scores: list[float] = [0.0] * len(queries)
+    futures_to_indices: dict = {}
+
+    # Launch concurrent API calls with ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=batch_size) as executor:
+        for idx, (q, a, chunks) in enumerate(zip(queries, answers, chunks_list)):
+            future = executor.submit(_score_single, q, a, chunks)
+            futures_to_indices[future] = idx
+
+        # Collect results as they complete (maintaining order)
+        for future in as_completed(futures_to_indices):
+            try:
+                score = future.result()
+                idx = futures_to_indices[future]
+                all_scores[idx] = score
+            except Exception as e:
                 warnings.warn(
-                    f"Batch response parse failed; falling back to sequential scoring for batch [{batch_start}:{batch_end}]",
+                    f"Future resolution failed: {e}. Returning 0.0.",
                     UserWarning,
                     stacklevel=2,
                 )
-                for q, a, chunks in zip(batch_queries, batch_answers, batch_chunks):
-                    # Create minimal Chunk-like objects
-                    chunk_objs = [type('Chunk', (), {'get_content': lambda s=c: c})() for c in chunks]
-                    score = binary_score(q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
-                    all_scores.append(score)
-            else:
-                all_scores.extend(scores)
-        except Exception as e:
-            warnings.warn(
-                f"Batch scoring failed for batch [{batch_start}:{batch_end}]: {e}. Returning 0.0 scores.",
-                UserWarning,
-                stacklevel=2,
-            )
-            all_scores.extend([0.0] * len(batch_queries))
+                idx = futures_to_indices[future]
+                all_scores[idx] = 0.0
 
     return all_scores
 
@@ -402,23 +365,24 @@ def per_chunk_hit_score_batch(
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
 ) -> list[float]:
-    """Batch judge per-chunk relevance for multiple queries.
+    """Batch score per-chunk relevance with API-level parallelism.
 
-    Scores the average relevance across chunks for each query-answer pair,
-    processing multiple pairs sequentially. Note: individual queries are still
-    evaluated separately for accurate per-chunk averaging.
+    Launches concurrent LLM API calls (up to batch_size in parallel) to score
+    per-chunk relevance for each query-answer pair. Each query is evaluated
+    independently in parallel.
 
     Args:
         queries: List of user questions.
         answers: List of candidate answers (same length as queries).
         chunks_list: List of chunk lists, one per query (same length as queries).
         llm: LLM client for API calls.
-        batch_size: Reserved for future batching optimization (unused currently).
+        batch_size: Max concurrent API calls (default: 5).
         model: Chat model ID passed to provider.
         prompt_path: JSON with judge prompts; default is src/evaluation/prompt/en.json.
 
     Returns:
-        List of scores (0.0-1.0) representing average per-chunk hit rate per query.
+        List of scores (0.0-1.0) representing average per-chunk hit rate per query,
+        in the same order as inputs.
 
     Raises:
         ValueError: If input lists have mismatched lengths.
@@ -428,18 +392,52 @@ def per_chunk_hit_score_batch(
             f"Length mismatch: queries={len(queries)}, answers={len(answers)}, chunks_list={len(chunks_list)}"
         )
 
-    all_scores: list[float] = []
+    if len(queries) == 0:
+        return []
 
-    for q, a, chunks in zip(queries, answers, chunks_list):
-        score = per_chunk_hit_score(
-            query=q,
-            answer=a,
-            chunks=chunks,
-            llm=llm,
-            use_llm=True,
-            model=model,
-            prompt_path=prompt_path,
-        )
-        all_scores.append(score)
+    def _score_single(q: str, a: str, chunks: list[str]) -> float:
+        """Score a single Q-A pair and return score (index tracking via futures_to_indices)."""
+        try:
+            score = per_chunk_hit_score(
+                query=q,
+                answer=a,
+                chunks=chunks,
+                llm=llm,
+                use_llm=True,
+                model=model,
+                prompt_path=prompt_path,
+            )
+            return score
+        except Exception as e:
+            warnings.warn(
+                f"Error scoring Q-A pair: {e}. Returning 0.0.",
+                UserWarning,
+                stacklevel=3,
+            )
+            return 0.0
+
+    all_scores: list[float] = [0.0] * len(queries)
+    futures_to_indices: dict = {}
+
+    # Launch concurrent API calls with ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=batch_size) as executor:
+        for idx, (q, a, chunks) in enumerate(zip(queries, answers, chunks_list)):
+            future = executor.submit(_score_single, q, a, chunks)
+            futures_to_indices[future] = idx
+
+        # Collect results as they complete (maintaining order)
+        for future in as_completed(futures_to_indices):
+            try:
+                score = future.result()
+                idx = futures_to_indices[future]
+                all_scores[idx] = score
+            except Exception as e:
+                warnings.warn(
+                    f"Future resolution failed: {e}. Returning 0.0.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                idx = futures_to_indices[future]
+                all_scores[idx] = 0.0
 
     return all_scores
