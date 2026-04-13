@@ -1,8 +1,18 @@
 # Script to download datasets systematically
 
 import argparse
+import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
+
+# Add project root to sys.path so `import src` works
+project_root = Path().resolve().parents[0]
+# add "/RAG_Evaluation"
+project_root = project_root / "RAG_Evaluation"
+print(str(project_root))
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
 
 from src.datasets import (
     FinanceQA,

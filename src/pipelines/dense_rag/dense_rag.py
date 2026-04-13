@@ -29,7 +29,7 @@ class DenseRAG(RAG):
     def __init__(
         self,
         *,
-        chunk_size: int = 2048,
+        chunk_size: int = 1024,
         top_k: int = 5,
         model: str = "mistral-medium",
         embedder: EmbeddingClient | None = None,

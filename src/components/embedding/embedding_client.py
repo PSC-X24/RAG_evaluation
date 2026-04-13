@@ -387,12 +387,23 @@ class SimpleAzureEmbeddingClient:
         batch_size: int = 32,
         input_type: str = "search_document",
     ) -> list[list[float]]:
+
+        print(
+            f"[Embedding Client] Starting batch embedding for {len(texts)} texts with input_type='{input_type}', batch_size={batch_size}."
+        )
+
         if not texts:
             return []
 
+        total_batches = (len(texts) + batch_size - 1) // batch_size
         all_embeddings: list[list[float]] = []
         for i in range(0, len(texts), batch_size):
             batch = texts[i : i + batch_size]
+            batch_index = i // batch_size + 1
+            bar_width = 20
+            filled = int(bar_width * batch_index / total_batches)
+            bar = "[" + "=" * filled + " " * (bar_width - filled) + "]"
+            print(f"\rEmbedding {batch_index}/{total_batches} {bar}", end="", flush=True)
             last_exc: Exception | None = None
             for attempt in range(1, 6):
                 try:
@@ -401,13 +412,17 @@ class SimpleAzureEmbeddingClient:
                     break
                 except Exception as exc:
                     last_exc = exc
+                    print(f"WARNING: [Embedding Client] Error occurred while embedding batch: {exc}")
                     if attempt < 5 and self._is_retryable_error(exc):
                         EmbeddingClient._sleep_with_backoff(attempt)
                         continue
-                    raise
+                    raise RuntimeError(
+                        f"Azure Cohere embedding failed after {attempt} attempts with error: {exc}"
+                    ) from exc
             if last_exc is not None:
                 raise last_exc
 
+        print()
         return all_embeddings
 
     @staticmethod

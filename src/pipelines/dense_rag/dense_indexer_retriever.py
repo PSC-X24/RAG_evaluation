@@ -56,7 +56,7 @@ class DenseIndexerRetriever(IndexerRetriever):
         self,
         *,
         top_k: int = 5,
-        embedding_batch_size: int = 10,
+        embedding_batch_size: int = 64,
         embedder: EmbeddingClient | None = None,
     ):
         super().__init__(InMemoryFaissDatabase())
@@ -114,4 +114,3 @@ class DenseIndexerRetriever(IndexerRetriever):
 
 
 __all__ = ["DenseIndexerRetriever", "InMemoryFaissDatabase"]
-
