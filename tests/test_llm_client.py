@@ -187,7 +187,9 @@ class TestAzureHttpCall:
 
     def test_url_construction(self):
         ns = _ChatNamespace("https://my-endpoint.azure.com", "key123", "model-abc", None)
-        with patch("src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[{"role": "user", "content": "hi"}])
 
         call_args = mock_post.call_args
@@ -195,7 +197,9 @@ class TestAzureHttpCall:
 
     def test_authorization_header(self):
         ns = _ChatNamespace("https://ep.com", "secret-key", None, None)
-        with patch("src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[])
 
         headers = mock_post.call_args[1]["headers"]
@@ -204,7 +208,9 @@ class TestAzureHttpCall:
 
     def test_model_in_payload(self):
         ns = _ChatNamespace("https://ep.com", "k", "my-model", None)
-        with patch("src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[{"role": "user", "content": "x"}])
 
         payload = mock_post.call_args[1]["json"]
@@ -212,7 +218,9 @@ class TestAzureHttpCall:
 
     def test_no_model_when_none(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch("src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[])
 
         payload = mock_post.call_args[1]["json"]
@@ -220,7 +228,9 @@ class TestAzureHttpCall:
 
     def test_temperature_forwarded(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch("src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[], temperature=0.7)
 
         payload = mock_post.call_args[1]["json"]
@@ -228,7 +238,9 @@ class TestAzureHttpCall:
 
     def test_default_max_tokens(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch("src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[])
 
         payload = mock_post.call_args[1]["json"]
@@ -236,7 +248,9 @@ class TestAzureHttpCall:
 
     def test_response_wrapping(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch("src.components.inference.llm_client.requests.post", return_value=self._mock_post_success("hello azure")):
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success("hello azure")
+        ):
             result = ns._azure_complete(messages=[])
 
         assert isinstance(result, _ChatResponse)

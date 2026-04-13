@@ -184,7 +184,7 @@ def _resolve_document_content(
 
     # Build sliding windows that join up to 5 previous chunks (at most)
     prev_n = 5
-    chunks_for_resolution: list[str] = []
+    chunks_for_resolution: list[list[str]] = []
     for i, chunk in enumerate(chunks_no_overlap):
         if not chunk.strip():
             continue
@@ -193,9 +193,13 @@ def _resolve_document_content(
         if context:
             chunks_for_resolution.append([chunk, context])
 
-    resolved_chunks = [
-        reference_resolver.resolve_references(chunk[0], context=chunk[1]) for chunk in chunks_for_resolution
-    ]
+    # Extract texts and contexts for batch processing
+    texts = [chunk[0] for chunk in chunks_for_resolution]
+    contexts = [chunk[1] for chunk in chunks_for_resolution]
+
+    # Resolve all chunks via batch API for efficiency
+    print(f"Resolving {len(texts)} chunks via batch processing...")
+    resolved_chunks = reference_resolver.resolve_references_batch(texts, contexts)
 
     # Reconstruct the document with resolved chunks
     resolved_doc = SourceDocument(

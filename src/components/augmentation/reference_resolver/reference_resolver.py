@@ -7,6 +7,7 @@ context-independent.
 
 from __future__ import annotations
 
+import re
 import time
 
 from src.components.inference.llm_client import get_llm_client
@@ -114,6 +115,168 @@ class ReferenceResolver:
         prompt = self._build_prompt_without_context(text)
         return self._call_llm_with_prompt([{"role": "user", "content": prompt}])
 
+    def _has_pronouns_or_references(self, text: str) -> bool:
+        """Check if text contains pronouns or implicit references.
+
+        Lightweight heuristic using regex. Returns True if pronouns detected,
+        allowing smart context filtering to skip context for non-ambiguous chunks.
+
+        Args:
+            text: Text to check
+
+        Returns:
+            True if pronouns/references found, False otherwise
+        """
+        pronoun_pattern = r"\b(he|she|it|they|them|this|that|these|those|i|we|us|our|its|his|her|il|elle|ils|elles|le|lui|eux|ce|cette|ces|celui|celle|ceux|celles|je|tu|vous|nous)\b"
+        return bool(re.search(pronoun_pattern, text, re.IGNORECASE))
+
+    def _estimate_batch_tokens(self, texts: list[str], contexts: list[str | None] | None = None) -> int:
+        """Estimate total tokens for a batch of texts and contexts.
+
+        Uses rough heuristic: ~1.3 tokens per word for Mistral.
+        Includes fixed prompt overhead for batch formatting.
+
+        Args:
+            texts: List of text chunks to estimate
+            contexts: List of context strings (parallel to texts)
+
+        Returns:
+            Estimated total token count
+        """
+        # Rough token estimation: 1.3 tokens per word
+        tokens = sum(len(text.split()) * 1.3 for text in texts)
+
+        if contexts:
+            tokens += sum(len(ctx.split()) * 1.3 for ctx in contexts if ctx)
+
+        # Add overhead for batch prompt structure (numbered sections, formatting)
+        # Approximate per-chunk overhead: 50 tokens
+        tokens += len(texts) * 50
+
+        return int(tokens)
+
+    def _calculate_max_batch_size(
+        self,
+        texts: list[str],
+        contexts: list[str | None] | None = None,
+        context_window: int = 32000,
+        safety_buffer: int = 2000,
+    ) -> int:
+        """Calculate maximum batch size to avoid exceeding context window.
+
+        Splits batch if necessary to keep within token limits.
+
+        Args:
+            texts: List of all text chunks
+            contexts: List of context strings (parallel to texts)
+            context_window: LLM context window size (default: 32k for Mistral)
+            safety_buffer: Tokens reserved for response + margin
+
+        Returns:
+            Maximum batch size (min 1, max len(texts))
+        """
+        if not texts:
+            return 1
+
+        # Available tokens for batch
+        available_tokens = context_window - safety_buffer
+
+        # Estimate tokens per chunk (average)
+        avg_chunk_tokens = self._estimate_batch_tokens(
+            texts[:1],  # Sample first chunk
+            contexts[:1] if contexts else None,
+        )
+
+        # Calculate max batch size
+        max_batch = max(1, available_tokens // avg_chunk_tokens)
+        return min(max_batch, len(texts))
+
+    def _parse_batch_response(self, response: str, expected_count: int) -> list[str]:
+        """Parse batch LLM response to extract numbered resolved chunks.
+
+        Handles various LLM output formats:
+        - "1. resolved text\n2. resolved text\n..."
+        - "[1] resolved text\n[2] resolved text\n..."
+        - "Chunk 1: resolved text\nChunk 2: resolved text\n..."
+
+        Fallback: return empty list on parse failure (handled by caller).
+
+        Args:
+            response: Raw LLM response containing numbered sections
+            expected_count: Number of chunks expected in response
+
+        Returns:
+            List of resolved chunks in order, or empty list on failure
+        """
+        if not response or not response.strip():
+            return []
+
+        # Try to match numbered patterns with optional "Chunk" prefix:
+        # "1. text", "[1] text", "Chunk 1: text", "1) text", etc.
+        pattern = r"(?:^|\n)(?:\s*Chunk)?\s*(?:\[)?(\d+)(?:\]|:|\.|\))?(?:\s*(?:Chunk|Text)?:)?\s*(.+?)(?=\n(?:\s*Chunk)?\s*(?:\[)?\d+|\Z)"
+
+        matches = re.findall(pattern, response, re.DOTALL | re.MULTILINE)
+        if not matches:
+            return []
+
+        # Sort by chunk number to ensure order
+        matches_sorted = sorted(matches, key=lambda x: int(x[0]))
+
+        # Extract just the resolved text
+        resolved = [text.strip() for _, text in matches_sorted]
+
+        # Validate: we should have close to expected_count
+        if len(resolved) < expected_count * 0.8:  # Allow 20% tolerance
+            return []
+
+        # Return only up to expected_count
+        return resolved[:expected_count]
+
+    def _build_batch_prompt(
+        self,
+        texts: list[str],
+        contexts: list[str | None] | None = None,
+    ) -> str:
+        """Build prompt for batch reference resolution.
+
+        Formats multiple chunks with optional contexts for LLM processing.
+        Uses numbered format to facilitate response parsing.
+
+        Args:
+            texts: List of text chunks to resolve
+            contexts: List of context strings (or None for each chunk)
+
+        Returns:
+            Formatted batch prompt for LLM
+        """
+        batch_prompt = (
+            "Your task is to resolve pronouns and implicit references in each of the following chunks.\n"
+            "For each chunk, output ONLY the resolved text, numbered sequentially.\n"
+            "Rules:\n"
+            "  1. Replace every pronoun (he, she, it, they, them, I, we, etc.) with the explicit entity or noun phrase.\n"
+            "  2. Replace implicit references (this, that, these, those) with the explicit noun or noun phrase.\n"
+            "  3. Preserve original meaning and structure — do not add or remove content.\n"
+            "  4. Output ONLY the resolved text for each chunk, no explanations.\n"
+            "  5. Keep the same sentence structure and flow as the original.\n\n"
+        )
+
+        # Default contexts to None if not provided
+        if contexts is None:
+            contexts = [None] * len(texts)
+
+        # Build chunks section
+        for i, (text, context) in enumerate(zip(texts, contexts), 1):
+            batch_prompt += f"[Chunk {i}]\n"
+
+            # Only include context if chunk has pronouns/references
+            if context and self._has_pronouns_or_references(text):
+                batch_prompt += f"Context: {context}\n\n"
+
+            batch_prompt += f"Text: {text}\n\n"
+
+        batch_prompt += "Resolved chunks (numbered 1, 2, 3, ...):\n"
+        return batch_prompt
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -129,6 +292,7 @@ class ReferenceResolver:
 
         Args:
             text: Input text to resolve.
+            context: Optional context to help resolve references.
 
         Returns:
             Text with all pronouns and implicit references resolved, or
@@ -149,3 +313,91 @@ class ReferenceResolver:
             return text
 
         return resolved_text
+
+    def resolve_references_batch(
+        self,
+        texts: list[str],
+        contexts: list[str | None] | None = None,
+        batch_size: int = 5,
+    ) -> list[str]:
+        """Resolve pronouns and references in multiple chunks efficiently via batching.
+
+        Processes multiple chunks in a single LLM call to reduce API overhead.
+        Intelligently splits into smaller batches if token count exceeds limits.
+        Applies smart context filtering: includes context only for chunks with pronouns.
+
+        Args:
+            texts: List of text chunks to resolve
+            contexts: List of context strings (parallel to texts), or None for all chunks
+            batch_size: Maximum chunks per LLM call (default 5, tuned for ~7k tokens)
+
+        Returns:
+            List of resolved texts, same length as input texts, in original order.
+            On partial failure, returns originals for failed chunks.
+        """
+        if not texts:
+            return []
+
+        # Ensure contexts list is properly formed
+        if contexts is None:
+            contexts = [None] * len(texts)
+        elif len(contexts) != len(texts):
+            raise ValueError(f"contexts length ({len(contexts)}) must match texts length ({len(texts)})")
+
+        # Convert empty contexts to None for consistency
+        contexts = [c if c and c.strip() else None for c in contexts]
+
+        resolved_all = []
+
+        # Process in batches
+        for batch_start in range(0, len(texts), batch_size):
+            batch_end = min(batch_start + batch_size, len(texts))
+            batch_texts = texts[batch_start:batch_end]
+            batch_contexts = contexts[batch_start:batch_end]
+
+            # Calculate actual batch size based on token limits
+            actual_batch_size = self._calculate_max_batch_size(batch_texts, batch_contexts)
+
+            # If actual batch size is smaller, adjust and retry
+            if actual_batch_size < len(batch_texts):
+                # Recursively process smaller batches
+                resolved_batch = self.resolve_references_batch(
+                    batch_texts,
+                    batch_contexts,
+                    batch_size=actual_batch_size,
+                )
+                resolved_all.extend(resolved_batch)
+                continue
+
+            # Build and send batch prompt
+            batch_prompt = self._build_batch_prompt(batch_texts, batch_contexts)
+            try:
+                response = self._call_llm_with_prompt([{"role": "user", "content": batch_prompt}])
+
+                if response:
+                    # Parse response to extract resolved chunks
+                    resolved_batch = self._parse_batch_response(response, len(batch_texts))
+
+                    if resolved_batch and len(resolved_batch) == len(batch_texts):
+                        # Successful parse with full results
+                        resolved_all.extend(resolved_batch)
+                    else:
+                        # Parse failed or incomplete, fall back to originals for this batch
+                        print(
+                            f"Batch parsing incomplete (got {len(resolved_batch)}/{len(batch_texts)}), "
+                            f"falling back to sequential resolution for this batch..."
+                        )
+                        for text, context in zip(batch_texts, batch_contexts):
+                            resolved = self.resolve_references(text, context)
+                            resolved_all.append(resolved)
+                else:
+                    # LLM call failed, fall back to originals
+                    print(f"Batch LLM call failed, falling back to originals for batch {batch_start}-{batch_end}...")
+                    resolved_all.extend(batch_texts)
+
+            except Exception as e:
+                # Unexpected error, fall back to originals
+                print(f"Batch resolution error: {e}. Falling back to originals...")
+                resolved_all.extend(batch_texts)
+
+        return resolved_all
