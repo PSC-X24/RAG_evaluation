@@ -30,6 +30,13 @@ def _load_prompts(path: Path) -> tuple[str, str]:
     return system, user_template
 
 
+def _load_per_chunk_prompts(path: Path) -> tuple[str, str]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    system = str(data["system_per_chunk"])
+    user_template = str(data["user_template_per_chunk"])
+    return system, user_template
+
+
 def _parse_yes_no(text: str) -> float | None:
     """Return 1.0 for YES-style, 0.0 for NO-style, or None if unclear."""
     cleaned = text.strip().upper()
@@ -40,6 +47,55 @@ def _parse_yes_no(text: str) -> float | None:
     if re.search(r"\bNO\b", cleaned) and not re.search(r"\bYES\b", cleaned):
         return 0.0
     return None
+
+
+def _parse_yes_no_list(text: str, expected_count: int) -> list[float] | None:
+    """Return list of 1.0/0.0 for YES/NO entries or None if invalid.
+
+    Accepts either numbered lines ("1: YES") or a JSON array of strings.
+    """
+    cleaned = text.strip()
+    if not cleaned:
+        return None
+
+    if cleaned.startswith("["):
+        try:
+            data = json.loads(cleaned)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(data, list) or expected_count != len(data):
+            return None
+        scores: list[float] = []
+        for item in data:
+            if not isinstance(item, str):
+                return None
+            score = _parse_yes_no(item)
+            if score is None:
+                return None
+            scores.append(score)
+        return scores
+
+    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+    scores: list[float] = []
+    for line in lines:
+        match = re.match(r"^(\d+)\s*[:\.)-]\s*(YES|NO)\b", line, flags=re.IGNORECASE)
+        if not match:
+            return None
+        score = _parse_yes_no(match.group(2))
+        if score is None:
+            return None
+        scores.append(score)
+
+    if expected_count != len(scores):
+        return None
+    return scores
+
+
+def _format_chunks_text(chunks: list[str]) -> str:
+    lines = []
+    for i, chunk in enumerate(chunks, start=1):
+        lines.append(f"[CHUNK {i}]\n{chunk}")
+    return "\n\n---\n\n".join(lines)
 
 
 def stub_binary_score(
@@ -133,3 +189,56 @@ def binary_score(
         return 0.0
     score = _parse_yes_no(str(raw))
     return 1.0 if score == 1.0 else 0.0
+
+
+def per_chunk_hit_score(
+    query: str,
+    answer: str,
+    chunks: list[str],
+    llm: LLMClient | None = None,
+    *,
+    use_llm: bool = False,
+    model: str = "mistral-medium",
+    prompt_path: Path | None = None,
+) -> float:
+    """Judge per-chunk relevance and return the average YES ratio.
+
+    The LLM must answer YES/NO for each chunk, in order, in a single call.
+    The returned score is the fraction of YES answers (0.0 to 1.0).
+    """
+    if not use_llm:
+        raise ValueError("use_llm must be True for per_chunk_hit_score")
+
+    if llm is None:
+        raise ValueError("llm is required when use_llm=True")
+
+    if not chunks:
+        return 0.0
+
+    path = prompt_path or _default_prompt_path()
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Judge prompt file not found: {path}. "
+            "Pass prompt_path= to an existing JSON file, or add the default under src/evaluation/prompt/."
+        )
+
+    system, user_template = _load_per_chunk_prompts(path)
+    context = _format_chunks_text(chunks)
+    user_content = user_template.format(
+        query=query,
+        answer=answer,
+        context=context,
+        chunk_count=len(chunks),
+    )
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user_content},
+    ]
+    resp = llm.chat.complete(model=model, messages=messages)
+    raw = resp.choices[0].message.content
+    if raw is None:
+        return 0.0
+    scores = _parse_yes_no_list(str(raw), expected_count=len(chunks))
+    if scores is None:
+        return 0.0
+    return sum(scores) / len(scores)

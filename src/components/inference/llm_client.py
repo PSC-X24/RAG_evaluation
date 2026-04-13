@@ -93,15 +93,11 @@ class _ChatNamespace:
             except Exception as exc:
                 if self._mistral is None:
                     raise
-                print(
-                    f"[LLM Client] Azure chat failed ({type(exc).__name__}: {exc}), "
-                    "falling back to Mistral."
-                )
+                print(f"[LLM Client] Azure chat failed ({type(exc).__name__}: {exc}), falling back to Mistral.")
 
         if self._mistral is None:
             raise RuntimeError(
-                "No LLM backend available. Set AZURE_MISTRALAI_* and/or "
-                "MISTRAL_API_KEY environment variables."
+                "No LLM backend available. Set AZURE_MISTRALAI_* and/or MISTRAL_API_KEY environment variables."
             )
 
         return self._mistral.chat.complete(model=model, messages=messages, **kwargs)
@@ -160,9 +156,7 @@ class _EmbeddingsNamespace:
 
             self._embedder = get_embedder()
         embeddings = self._embedder.embed_batch(inputs)
-        return _EmbeddingResponse(
-            data=[_EmbeddingItem(embedding=e) for e in embeddings]
-        )
+        return _EmbeddingResponse(data=[_EmbeddingItem(embedding=e) for e in embeddings])
 
 
 # ---------------------------------------------------------------------------

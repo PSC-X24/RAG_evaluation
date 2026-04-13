@@ -446,7 +446,7 @@ class SimpleAzureEmbeddingClient:
         if self._model:
             payload["model"] = self._model
 
-        resp = requests.post(url, headers=headers, json=payload, timeout=self._request_timeout_s)
+        resp = requests.post(url, headers=headers, json=payload, timeout=self._request_timeout_s + len(texts) * 0.3)
         resp.raise_for_status()
         data = resp.json()
 
