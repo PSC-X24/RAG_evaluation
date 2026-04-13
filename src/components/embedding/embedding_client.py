@@ -388,9 +388,10 @@ class SimpleAzureEmbeddingClient:
         input_type: str = "search_document",
     ) -> list[list[float]]:
 
-        print(
-            f"[Embedding Client] Starting batch embedding for {len(texts)} texts with input_type='{input_type}', batch_size={batch_size}."
-        )
+        if len(texts) > 1:
+            print(
+                f"[Embedding Client] Starting batch embedding for {len(texts)} texts with input_type='{input_type}', batch_size={batch_size}."
+            )
 
         if not texts:
             return []
@@ -405,15 +406,17 @@ class SimpleAzureEmbeddingClient:
             bar = "[" + "=" * filled + " " * (bar_width - filled) + "]"
             print(f"\rEmbedding {batch_index}/{total_batches} {bar}", end="", flush=True)
             last_exc: Exception | None = None
-            for attempt in range(1, 6):
+            for attempt in range(1, 8):
                 try:
+                    timer = time()
                     all_embeddings.extend(self._azure_embed(batch, input_type))
+                    print(f"Batch in {time() - timer:.2f}s", end=" ")
                     last_exc = None
                     break
                 except Exception as exc:
                     last_exc = exc
                     print(f"WARNING: [Embedding Client] Error occurred while embedding batch: {exc}")
-                    if attempt < 5 and self._is_retryable_error(exc):
+                    if attempt < 7 and self._is_retryable_error(exc):
                         EmbeddingClient._sleep_with_backoff(attempt)
                         continue
                     raise RuntimeError(
@@ -446,7 +449,7 @@ class SimpleAzureEmbeddingClient:
         if self._model:
             payload["model"] = self._model
 
-        resp = requests.post(url, headers=headers, json=payload, timeout=self._request_timeout_s + len(texts) * 0.3)
+        resp = requests.post(url, headers=headers, json=payload, timeout=self._request_timeout_s + len(texts) * 0.5)
         resp.raise_for_status()
         data = resp.json()
 

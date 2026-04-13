@@ -717,6 +717,7 @@ class Retriever:
         return neighbor_nodes
 
     def faiss_query(self, query, top_k):
+        # Worry not; this is ran max 1x per query
         if self.use_hyde:
             from src.components.augmentation.hyde import HyDE
 
