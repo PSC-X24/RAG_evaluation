@@ -1,12 +1,7 @@
 """Retrieval metrics, evaluators, and LLM-as-judge helpers."""
 
 from .evaluator import RetrievalMetricsEvaluator
-from .llm_as_judge import (
-    binary_score,
-    binary_score_batch,
-    per_chunk_hit_score_batch,
-    stub_binary_score,
-)
+from .llm_as_judge import binary_score, stub_binary_score
 from .metrics import (
     f1_score,
     hit_rate_at_k,
@@ -21,8 +16,6 @@ from .metrics import (
 __all__ = [
     "RetrievalMetricsEvaluator",
     "binary_score",
-    "binary_score_batch",
-    "per_chunk_hit_score_batch",
     "stub_binary_score",
     "f1_score",
     "hit_rate_at_k",
