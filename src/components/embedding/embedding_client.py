@@ -482,7 +482,7 @@ class SimpleAzureEmbeddingClient:
         return os.path.join(self._cache_dir, f"{input_type}_embeddings_cache_{shard}.json")
 
     def _load_cache_shard(self, shard: str, input_type: str) -> None:
-        shard_key = f"{input_type}:{shard}"
+        shard_key = f"{input_type}_{shard}"
         if shard_key in self._cache_loaded:
             return
         path = self._cache_path(shard, input_type)
@@ -500,14 +500,14 @@ class SimpleAzureEmbeddingClient:
     def _cache_get(self, text: str, input_type: str) -> list[float] | None:
         key = self._cache_key(text, input_type)
         shard = self._cache_shard(key)
-        shard_key = f"{input_type}:{shard}"
+        shard_key = f"{input_type}_{shard}"
         self._load_cache_shard(shard, input_type)
         return self._cache_shards[shard_key].get(key)
 
     def _cache_put(self, text: str, input_type: str, embedding: list[float]) -> None:
         key = self._cache_key(text, input_type)
         shard = self._cache_shard(key)
-        shard_key = f"{input_type}:{shard}"
+        shard_key = f"{input_type}_{shard}"
         self._load_cache_shard(shard, input_type)
         self._cache_shards[shard_key][key] = embedding
 
@@ -521,9 +521,8 @@ class SimpleAzureEmbeddingClient:
         os.makedirs(self._cache_dir, exist_ok=True)
         for shard in shards_to_flush:
             path = self._cache_path(shard, input_type)
-            shard_key = f"{input_type}:{shard}"
-            with open(path, "w", encoding="utf-8") as handle:
-                json.dump(self._cache_shards[shard_key], handle, separators=(",", ":"))
+            shard_key = f"{input_type}_{shard}"
+            self._write_cache_with_retry(path, self._cache_shards[shard_key])
 
     @staticmethod
     def _map_input_type(input_type: str) -> str:
@@ -549,6 +548,19 @@ class SimpleAzureEmbeddingClient:
         raise ValueError(
             f"Unsupported input_type: '{input_type}'. Supported types are 'search_query', 'search_document', and 'text'."
         )
+
+    def _write_cache_with_retry(self, path: str, payload: dict[str, list[float]]) -> None:
+        for attempt in range(1, 4):
+            try:
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(payload, handle, separators=(",", ":"))
+                return
+            except OSError as exc:
+                if attempt < 3:
+                    print(f"WARNING: Failed to write cache file '{path}' on attempt {attempt}: {exc}")
+                    EmbeddingClient._sleep_with_backoff(attempt, base_s=0.25, cap_s=1.0)
+                    continue
+                raise RuntimeError(f"Failed to write cache file after {attempt} attempts: {path}") from exc
 
     def _azure_embed(self, texts: list[str], input_type: str) -> list[list[float]]:
         url = f"{self._endpoint}/v1/embeddings"

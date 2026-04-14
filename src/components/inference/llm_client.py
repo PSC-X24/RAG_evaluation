@@ -88,19 +88,20 @@ class _ChatNamespace:
         azure_available = bool(self._azure_endpoint and self._azure_api_key)
 
         if azure_available:
-            try:
-                return self._azure_complete(messages=messages, **kwargs)
-            except Exception as exc:
-                if self._mistral is None:
-                    raise
-                print(f"[LLM Client] Azure chat failed ({type(exc).__name__}: {exc}), falling back to Mistral.")
-        raise RuntimeError("Azure chat completion failed; fallbacks disabled to prevent differences.")
-        if self._mistral is None:
-            raise RuntimeError(
-                "No LLM backend available. Set AZURE_MISTRALAI_* and/or MISTRAL_API_KEY environment variables."
-            )
+            last_exc: Exception | None = None
+            for attempt in range(1, 5):
+                try:
+                    return self._azure_complete(messages=messages, **kwargs)
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt < 3:
+                        sleep(0.5 * attempt)
+                        continue
+                    break
 
-        return self._mistral.chat.complete(model=model, messages=messages, **kwargs)
+            raise RuntimeError(f"Azure chat completion failed after {attempt} attempts: {last_exc}") from last_exc
+        else:
+            raise RuntimeError("Azure credentials not configured for chat completion.")
 
     def _azure_complete(self, *, messages: list[dict], **kwargs) -> _ChatResponse:
         url = f"{self._azure_endpoint}/v1/chat/completions"

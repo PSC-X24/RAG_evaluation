@@ -20,8 +20,8 @@ from src.core.models import Chunk
 from src.utils.inference import RateLimiter
 
 # Thread-safe rate limiter for batch API calls
-# 0.5 calls/sec = 2 second minimum interval between consecutive API calls
-_rate_limiter = RateLimiter(max_calls_per_second=0.5)
+# 0.7 calls/sec = 1.43 second minimum interval between consecutive API calls
+_rate_limiter = RateLimiter(max_calls_per_second=0.7)
 
 _PROMPT_DIR = Path(__file__).resolve().parent / "prompt"
 
@@ -326,7 +326,7 @@ def binary_score_batch(
         try:
             # Apply rate limiting (thread-safe) before making API call
             _rate_limiter.wait_if_needed()
-            
+
             score = binary_score(q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
             return score
         except Exception as e:
@@ -411,7 +411,7 @@ def per_chunk_hit_score_batch(
         try:
             # Apply rate limiting (thread-safe) before making API call
             _rate_limiter.wait_if_needed()
-            
+
             score = per_chunk_hit_score(
                 query=q,
                 answer=a,
