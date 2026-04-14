@@ -362,7 +362,7 @@ def per_chunk_hit_score_batch(
     chunks_list: list[list[str]],
     llm: LLMClient,
     *,
-    batch_size: int = 16,
+    batch_size: int = 5,
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
 ) -> list[float]:
