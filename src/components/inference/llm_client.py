@@ -94,7 +94,7 @@ class _ChatNamespace:
                 if self._mistral is None:
                     raise
                 print(f"[LLM Client] Azure chat failed ({type(exc).__name__}: {exc}), falling back to Mistral.")
-
+        raise RuntimeError("Azure chat completion failed; fallbacks disabled to prevent differences.")
         if self._mistral is None:
             raise RuntimeError(
                 "No LLM backend available. Set AZURE_MISTRALAI_* and/or MISTRAL_API_KEY environment variables."
