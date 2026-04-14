@@ -289,7 +289,7 @@ class Retriever:
                     print(f"Failed to load FAISS index cache: {e}; rebuilding.")
         print("Building FAISS index over the collapsed tree...")
         docs = self.collapse_tree
-        doc_embeds = self.embedder.encode(docs)
+        doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document")
         # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
@@ -723,10 +723,13 @@ class Retriever:
 
             query_rewriter = HyDE()
             queries = query_rewriter.augment(query)
-            queries_embed = self.embedder.encode(queries)
+            raise NotImplementedError(
+                "HyDE augmentation is wrong for now; with Cohere input_types, using HyDE might need to set as search_document and not search_query, which is counterintuitive."
+            )
+            queries_embed = self.embedder.encode(queries, batch_size=32, input_type="search_document")
             query_embed = np.mean(queries_embed, axis=0).reshape(1, -1)
         else:
-            query_embed = self.embedder.encode(query).reshape(1, -1)
+            query_embed = self.embedder.encode(query, input_type="search_query").reshape(1, -1)
         return self.faiss_index.search(query_embed, k=top_k)
 
     def dense_retrieval(self, query, k):

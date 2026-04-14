@@ -151,7 +151,7 @@ def _cluster_ids(
     if strategy in ("k-means", "k-clusters"):
         embedder = get_embedder()
         texts = _merge_texts(cache, node_ids)
-        embeddings = embedder.encode(texts, batch_size=16)
+        embeddings = embedder.encode(texts, batch_size=64, input_type="clustering")
         k = max(2, math.ceil(len(node_ids) / cluster_size))
 
         if strategy == "k-means":

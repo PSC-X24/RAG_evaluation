@@ -282,7 +282,7 @@ class Retriever:
                 except Exception as e:
                     print(f"Failed to load FAISS index cache: {e}; rebuilding.")
         docs = self.collapse_tree
-        doc_embeds = self.embedder.encode(docs, batch_size=16)
+        doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document")
         # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
@@ -420,7 +420,7 @@ class Retriever:
         return neighbor_nodes
 
     def faiss_query(self, query, top_k):
-        query_embed = self.embedder.encode(query).reshape(1, -1)
+        query_embed = self.embedder.encode(query, input_type="search_query").reshape(1, -1)
         return self.faiss_index.search(query_embed, k=top_k)
 
     def dense_retrieval(self, query, k):

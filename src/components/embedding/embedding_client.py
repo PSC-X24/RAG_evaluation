@@ -396,9 +396,11 @@ class SimpleAzureEmbeddingClient:
         input_type: str = "search_document",
     ) -> list[list[float]]:
 
+        normalized_input_type = self._normalize_input_type(input_type)
+
         if len(texts) > 1:
             print(
-                f"[Embedding Client] Starting batch embedding for {len(texts)} texts with input_type='{input_type}', batch_size={batch_size}."
+                f"[Embedding Client] Starting batch embedding for {len(texts)} texts with input_type='{normalized_input_type}', batch_size={batch_size}."
             )
 
         if not texts:
@@ -418,7 +420,7 @@ class SimpleAzureEmbeddingClient:
             missing_texts: list[str] = []
             missing_indices: list[int] = []
             for idx, text in enumerate(batch):
-                cached_embedding = self._cache_get(text, input_type)
+                cached_embedding = self._cache_get(text, normalized_input_type)
                 if cached_embedding is None:
                     cached.append(None)
                     missing_texts.append(text)
@@ -429,12 +431,12 @@ class SimpleAzureEmbeddingClient:
                 try:
                     timer = time()
                     if missing_texts:
-                        fresh_embeddings = self._azure_embed(missing_texts, input_type)
+                        fresh_embeddings = self._azure_embed(missing_texts, normalized_input_type)
                         for text, emb in zip(missing_texts, fresh_embeddings, strict=False):
-                            self._cache_put(text, input_type, emb)
+                            self._cache_put(text, normalized_input_type, emb)
                         for offset, emb in zip(missing_indices, fresh_embeddings, strict=False):
                             cached[offset] = emb
-                        self._cache_flush(missing_texts, input_type)
+                        self._cache_flush(missing_texts, normalized_input_type)
                         print(
                             f"Batch in {time() - timer:.2f} with {len(missing_texts)}/{len(batch)} missing texts",
                             end=" ",
@@ -475,35 +477,38 @@ class SimpleAzureEmbeddingClient:
     def _cache_shard(self, key: str) -> str:
         return key[:2]
 
-    def _cache_path(self, shard: str) -> str:
-        return os.path.join(self._cache_dir, f"embeddings_cache_{shard}.json")
+    def _cache_path(self, shard: str, input_type: str) -> str:
+        return os.path.join(self._cache_dir, f"{input_type}_embeddings_cache_{shard}.json")
 
-    def _load_cache_shard(self, shard: str) -> None:
-        if shard in self._cache_loaded:
+    def _load_cache_shard(self, shard: str, input_type: str) -> None:
+        shard_key = f"{input_type}:{shard}"
+        if shard_key in self._cache_loaded:
             return
-        path = self._cache_path(shard)
+        path = self._cache_path(shard, input_type)
         if os.path.exists(path):
             with open(path, encoding="utf-8") as handle:
                 data = json.load(handle)
             if isinstance(data, dict):
-                self._cache_shards[shard] = {key: value for key, value in data.items() if isinstance(value, list)}
+                self._cache_shards[shard_key] = {key: value for key, value in data.items() if isinstance(value, list)}
             else:
-                self._cache_shards[shard] = {}
+                self._cache_shards[shard_key] = {}
         else:
-            self._cache_shards[shard] = {}
-        self._cache_loaded.add(shard)
+            self._cache_shards[shard_key] = {}
+        self._cache_loaded.add(shard_key)
 
     def _cache_get(self, text: str, input_type: str) -> list[float] | None:
         key = self._cache_key(text, input_type)
         shard = self._cache_shard(key)
-        self._load_cache_shard(shard)
-        return self._cache_shards[shard].get(key)
+        shard_key = f"{input_type}:{shard}"
+        self._load_cache_shard(shard, input_type)
+        return self._cache_shards[shard_key].get(key)
 
     def _cache_put(self, text: str, input_type: str, embedding: list[float]) -> None:
         key = self._cache_key(text, input_type)
         shard = self._cache_shard(key)
-        self._load_cache_shard(shard)
-        self._cache_shards[shard][key] = embedding
+        shard_key = f"{input_type}:{shard}"
+        self._load_cache_shard(shard, input_type)
+        self._cache_shards[shard_key][key] = embedding
 
     def _cache_flush(self, texts: list[str], input_type: str) -> None:
         shards_to_flush: set[str] = set()
@@ -514,9 +519,10 @@ class SimpleAzureEmbeddingClient:
             return
         os.makedirs(self._cache_dir, exist_ok=True)
         for shard in shards_to_flush:
-            path = self._cache_path(shard)
+            path = self._cache_path(shard, input_type)
+            shard_key = f"{input_type}:{shard}"
             with open(path, "w", encoding="utf-8") as handle:
-                json.dump(self._cache_shards[shard], handle, separators=(",", ":"))
+                json.dump(self._cache_shards[shard_key], handle, separators=(",", ":"))
 
     @staticmethod
     def _map_input_type(input_type: str) -> str:
@@ -528,6 +534,18 @@ class SimpleAzureEmbeddingClient:
             "text": "text",
         }
         return mapping.get(input_type, "text")
+
+    def _normalize_input_type(self, input_type: str) -> str:
+        normalized = input_type.strip().lower()
+        if normalized == "query":
+            return "search_query"
+        if normalized == "document":
+            return "search_document"
+        if normalized in {"search_query", "search_document", "clustering", "classification"}:
+            return normalized
+        raise ValueError(
+            f"Unsupported input_type: '{input_type}'. Supported types are 'search_query', 'search_document', and 'text'."
+        )
 
     def _azure_embed(self, texts: list[str], input_type: str) -> list[list[float]]:
         url = f"{self._endpoint}/v1/embeddings"

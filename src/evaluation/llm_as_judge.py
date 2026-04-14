@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -307,18 +308,18 @@ def binary_score_batch(
 
     def _score_single(q: str, a: str, chunks: list[str]) -> float:
         """Score a single Q-A pair and return score (index tracking via futures_to_indices)."""
+
         # Create Chunk-like objects from strings
         def make_chunk_obj(content: str):
             class ChunkObj:
                 def get_content(self) -> str:
                     return content
+
             return ChunkObj()
 
         chunk_objs = [make_chunk_obj(c) for c in chunks]
         try:
-            score = binary_score(
-                q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path
-            )
+            score = binary_score(q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
             return score
         except Exception as e:
             warnings.warn(
@@ -361,7 +362,7 @@ def per_chunk_hit_score_batch(
     chunks_list: list[list[str]],
     llm: LLMClient,
     *,
-    batch_size: int = 5,
+    batch_size: int = 16,
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
 ) -> list[float]:
@@ -370,6 +371,8 @@ def per_chunk_hit_score_batch(
     Launches concurrent LLM API calls (up to batch_size in parallel) to score
     per-chunk relevance for each query-answer pair. Each query is evaluated
     independently in parallel.
+
+    Prints a simple ASCII progress bar as futures complete.
 
     Args:
         queries: List of user questions.
@@ -418,6 +421,15 @@ def per_chunk_hit_score_batch(
 
     all_scores: list[float] = [0.0] * len(queries)
     futures_to_indices: dict = {}
+    total = len(queries)
+    completed = 0
+
+    def _render_progress(done: int, total_count: int, width: int = 30) -> str:
+        if total_count <= 0:
+            return "[" + "-" * width + "] 0/0"
+        filled = int(width * done / total_count)
+        bar = "#" * filled + "-" * (width - filled)
+        return f"[{bar}] {done}/{total_count}"
 
     # Launch concurrent API calls with ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=batch_size) as executor:
@@ -439,5 +451,13 @@ def per_chunk_hit_score_batch(
                 )
                 idx = futures_to_indices[future]
                 all_scores[idx] = 0.0
+
+                completed += 1
+                sys.stdout.write("\r" + _render_progress(completed, total))
+                sys.stdout.flush()
+
+            if total:
+                sys.stdout.write("\n")
+                sys.stdout.flush()
 
     return all_scores
