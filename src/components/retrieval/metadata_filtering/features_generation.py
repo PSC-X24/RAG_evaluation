@@ -14,19 +14,17 @@ current_dirpath = Path(__file__).resolve().parent
 
 class FeatureExtractor:
     """
-        A class to extract fixed and well-described features from a given dataset documents.
-        Args:
-            - api_key (str | None): Deprecated, kept for backward compatibility. Ignored.
-            - model (str): Chat model name forwarded to the LLM backend.
-            - temperature (float): Temperature parameter for the LLM.
-            - language (str, optional): The query language, either 'ENG' or 'FR'. Defaults to "ENG".
+    A class to extract fixed and well-described features from a given dataset documents.
+    Args:
+        - api_key (str | None): Deprecated, kept for backward compatibility. Ignored.
+        - model (str): Chat model name forwarded to the LLM backend.
+        - temperature (float): Temperature parameter for the LLM.
+        - language (str, optional): The query language, either 'ENG' or 'FR'. Defaults to "ENG".
     """
+
     def __init__(
-            self,
-            api_key: str | None = None,
-            temperature: float = 0.3,
-            model: str = "mistral-medium",
-            language: str = 'ENG'):
+        self, api_key: str | None = None, temperature: float = 0.3, model: str = "mistral-medium", language: str = "ENG"
+    ):
         """
         Initialize a `FeatureExtractor` backed by the centralized LLM client.
 

@@ -22,18 +22,14 @@ def _mock_llm(content: str | None) -> MagicMock:
 def test_binary_score_yes() -> None:
     llm = _mock_llm("YES")
     chunks = [TextChunk(content="Paris is the capital of France.")]
-    assert (
-        binary_score("Capital of France?", "Paris", chunks, llm, use_llm=True, model="mistral-small") == 1.0
-    )
+    assert binary_score("Capital of France?", "Paris", chunks, llm, use_llm=True, model="mistral-small") == 1.0
     llm.chat.complete.assert_called_once()
 
 
 def test_binary_score_no() -> None:
     llm = _mock_llm("NO")
     chunks = [TextChunk(content="Unrelated text about bicycles.")]
-    assert (
-        binary_score("Capital of France?", "London", chunks, llm, use_llm=True, model="mistral-small") == 0.0
-    )
+    assert binary_score("Capital of France?", "London", chunks, llm, use_llm=True, model="mistral-small") == 0.0
 
 
 def test_binary_score_ambiguous_defaults_to_zero() -> None:

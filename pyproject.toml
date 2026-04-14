@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = "==3.12.9"
 dependencies = [
     "python-dotenv",
-    "mistralai",
+    "mistralai>=2.3.2",
     "langchain-core",
     "pymupdf",
     "tqdm>=4.67.3",

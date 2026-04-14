@@ -30,6 +30,9 @@ class EmbeddingClient:
         mistral_model: str = "mistral-embed",
         fallback_model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
     ) -> None:
+        raise NotImplementedError(
+            "Implementation of EmbeddingClient not up-to-date. Use get_embedder() to get a ready-to-use client based on environment variables."
+        )
         self._azure_endpoint = azure_endpoint
         self._azure_api_key = azure_api_key
         self._azure_model = azure_model
@@ -569,6 +572,9 @@ class LocalEmbeddingClient(EmbeddingClient):
     """Local sentence-transformers embeddings provider."""
 
     def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2") -> None:
+        raise NotImplementedError(
+            "Implementation of LocalEmbeddingClient not up-to-date. Use get_embedder() to get a ready-to-use client based on environment variables."
+        )
         self._fallback_model_name = model_name
         self._fallback_model = None
 

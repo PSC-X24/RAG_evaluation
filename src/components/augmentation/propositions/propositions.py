@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from src.components.inference.llm_client import get_llm_client
 from src.core.architecture.chunking import Chunk
@@ -107,6 +108,155 @@ class PropositionExtractor:
         prompt = self._build_prompt(chunk_content)
         return self._call_llm_with_prompt([{"role": "user", "content": prompt}])
 
+    def _estimate_batch_tokens(self, texts: list[str]) -> int:
+        """Estimate total tokens for a batch of texts.
+
+        Uses rough heuristic: ~1.3 tokens per word for Mistral.
+        Includes fixed prompt overhead for batch formatting.
+
+        Args:
+            texts: List of text chunks to estimate
+
+        Returns:
+            Estimated total token count
+        """
+        # Rough token estimation: 1.3 tokens per word
+        tokens = sum(len(text.split()) * 1.3 for text in texts)
+
+        # Add overhead for batch prompt structure (chunk markers, formatting)
+        # Approximate per-chunk overhead: 100 tokens (includes rules and formatting)
+        tokens += len(texts) * 100
+
+        return int(tokens)
+
+    def _calculate_max_batch_size(
+        self,
+        texts: list[str],
+        context_window: int = 32000,
+        safety_buffer: int = 2000,
+    ) -> int:
+        """Calculate maximum batch size to avoid exceeding context window.
+
+        Args:
+            texts: List of all text chunks
+            context_window: LLM context window size (default: 32k for Mistral)
+            safety_buffer: Tokens reserved for response + margin
+
+        Returns:
+            Maximum batch size (min 1, max len(texts))
+        """
+        if not texts:
+            return 1
+
+        # Available tokens for batch
+        available_tokens = context_window - safety_buffer
+
+        # Estimate tokens per chunk (average)
+        avg_chunk_tokens = self._estimate_batch_tokens(texts[:1])
+
+        # Calculate max batch size
+        max_batch = max(1, available_tokens // avg_chunk_tokens)
+        return min(max_batch, len(texts))
+
+    def _build_batch_prompt(self, texts: list[str]) -> str:
+        """Build prompt for batch proposition extraction.
+
+        Formats multiple chunks with numbered markers for response parsing.
+
+        Args:
+            texts: List of text chunks to extract propositions from
+
+        Returns:
+            Formatted batch prompt for LLM
+        """
+        batch_prompt = (
+            "Your task is to decompose each of the following text chunks into atomic propositions.\n"
+            "For each chunk, output ONLY the propositions, one per line.\n"
+            "Rules:\n"
+            "  1. Each proposition is a single, short, atomic sentence — one independent claim or fact.\n"
+            "  2. Each proposition must be self-contained and understandable on its own.\n"
+            "  3. An atomic proposition has exactly ONE subject-predicate relationship.\n"
+            "  4. Do not add, infer, or remove any information — stay strictly faithful to the source.\n"
+            "  5. Output propositions WITHOUT bullets, numbering, or preamble.\n"
+            "  6. For each chunk, output ONLY its propositions.\n\n"
+        )
+
+        # Build chunks section with clear delimiters
+        for i, text in enumerate(texts, 1):
+            batch_prompt += f"[Chunk {i}]\n{text}\n\n"
+
+        batch_prompt += "Propositions by chunk (one per line, clearly separated by [Chunk N] markers):\n"
+        return batch_prompt
+
+    def _parse_batch_propositions_response(self, response: str, expected_count: int) -> list[list[str]]:
+        """Parse batch LLM response to extract propositions for each chunk.
+
+        Extracts propositions grouped by [Chunk N] markers.
+        Returns list of proposition lists, one per chunk.
+
+        Args:
+            response: Raw LLM response with [Chunk N] markers
+            expected_count: Number of chunks expected
+
+        Returns:
+            List of lists: proposition lists for each chunk, or empty list on parse failure
+        """
+        if not response or not response.strip():
+            return []
+
+        # Match sections between [Chunk N] markers
+        pattern = r"\[Chunk\s+(\d+)\]\s*(.*?)(?=\[Chunk\s+\d+\]|\Z)"
+        matches = re.findall(pattern, response, re.DOTALL | re.IGNORECASE)
+
+        if not matches:
+            return []
+
+        # Sort by chunk number
+        matches_sorted = sorted(matches, key=lambda x: int(x[0]))
+
+        # Extract propositions for each chunk
+        result: list[list[str]] = []
+        for chunk_num, chunk_content in matches_sorted:
+            propositions = self._parse_propositions(chunk_content)
+            result.append(propositions)
+
+        # Validate: should have close to expected_count
+        if len(result) < expected_count * 0.8:  # Allow 20% tolerance
+            return []
+
+        return result[:expected_count]
+
+    def _build_batch_entity_aware_prompt(self, texts: list[str], entities: list[str]) -> str:
+        """Build batch prompt for entity-aware proposition extraction.
+
+        Args:
+            texts: List of text chunks
+            entities: Named entities to constrain propositions
+
+        Returns:
+            Formatted entity-aware batch prompt
+        """
+        entities_str = ", ".join(entities)
+        batch_prompt = (
+            "Your task is to analyze each of the following text chunks and break them down into "
+            "precise, atomic propositions using the specified named entities.\n\n"
+            "A proposition is a single, atomic declarative statement expressing exactly ONE claim or relationship.\n\n"
+            "For each proposition:\n"
+            "  1. Extract a complete, self-contained statement.\n"
+            "  2. Use ONLY entities from the provided named_entities list.\n"
+            "  3. Ensure exactly ONE subject-predicate relationship.\n"
+            "  4. Explicitly mention involved entities by name (no pronouns).\n"
+            "  5. Make relationships explicit.\n\n"
+            f"named_entities: [{entities_str}]\n\n"
+        )
+
+        # Build chunks section
+        for i, text in enumerate(texts, 1):
+            batch_prompt += f"[Chunk {i}]\n{text}\n\n"
+
+        batch_prompt += "Propositions by chunk (one per line, clearly separated by [Chunk N] markers):\n"
+        return batch_prompt
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -162,7 +312,263 @@ class PropositionExtractor:
             A list of lists — for each input chunk, the corresponding
             sub-list contains its extracted proposition chunks.
         """
-        return [self.chunk_to_propositions(chunk) for chunk in chunks]
+        return self.chunks_to_propositions_batch(chunks, batch_size=5)
+
+    def chunks_to_propositions_batch(
+        self,
+        chunks: list[Chunk],
+        batch_size: int = 5,
+        use_parallel: bool = False,
+        max_workers: int = 5,
+    ) -> list[list[Chunk]]:
+        """Decompose chunks into propositions efficiently via batching.
+
+        Processes multiple chunks in single LLM calls, providing quality benefits
+        through better context understanding. Batching alone (combining 5 chunks)
+        provides significant quality improvements for proposition extraction.
+
+        IMPORTANT: Parallelism is disabled by default due to rate limiter constraints.
+        The global rate limiter (max_calls_per_second=0.5) serializes all parallel
+        threads, making parallelism ineffective without significant refactoring.
+
+        Args:
+            chunks: List of source chunks
+            batch_size: Maximum chunks per LLM call (default 5)
+            use_parallel: If True, launch batch calls in parallel. DISABLED BY DEFAULT
+                because rate limiter serializes threads. Future: implement per-batch
+                rate limiting. (default False)
+            max_workers: Maximum parallel workers if use_parallel=True (default 5)
+
+        Returns:
+            List of lists: proposition chunks for each input chunk, same order
+            On partial failure, returns originals for failed chunks.
+        """
+        if not chunks:
+            return []
+
+        result_all: list[list[Chunk]] = [None] * len(chunks)
+
+        # Build list of batches with their metadata
+        batches = []
+        for batch_start in range(0, len(chunks), batch_size):
+            batch_end = min(batch_start + batch_size, len(chunks))
+            batch_chunks = chunks[batch_start:batch_end]
+
+            # Calculate actual batch size based on token limits
+            batch_texts = [c.content for c in batch_chunks]
+            actual_batch_size = self._calculate_max_batch_size(batch_texts)
+
+            # If actual batch size is smaller, recursively split
+            if actual_batch_size < len(batch_chunks):
+                resolved_batch = self.chunks_to_propositions_batch(
+                    batch_chunks,
+                    batch_size=actual_batch_size,
+                    use_parallel=use_parallel,
+                    max_workers=max_workers,
+                )
+                for i, result in enumerate(resolved_batch):
+                    result_all[batch_start + i] = result
+                continue
+
+            batches.append((batch_chunks, batch_start, batch_end))
+
+        # Process batches in parallel or sequentially
+        if use_parallel and len(batches) > 1:
+            self._process_proposition_batches_parallel(batches, result_all, max_workers)
+        else:
+            self._process_proposition_batches_sequential(batches, result_all)
+
+        return result_all
+
+    def _process_proposition_batch_single(
+        self, batch_chunks: list[Chunk]
+    ) -> tuple[list[list[str]], bool]:
+        """Process a single batch and return (proposition_lists, success)."""
+        batch_texts = [c.content for c in batch_chunks]
+        batch_prompt = self._build_batch_prompt(batch_texts)
+        try:
+            response = self._call_llm_with_prompt([{"role": "user", "content": batch_prompt}])
+
+            if response:
+                parsed_batch = self._parse_batch_propositions_response(response, len(batch_chunks))
+                if parsed_batch and len(parsed_batch) == len(batch_chunks):
+                    return (parsed_batch, True)
+
+            # Parse failed
+            return (None, False)
+
+        except Exception as e:
+            print(f"Batch proposition extraction error: {e}")
+            return (None, False)
+
+    def _process_proposition_batches_sequential(
+        self, batches: list, result_all: list
+    ) -> None:
+        """Process batches sequentially (original behavior)."""
+        for batch_chunks, batch_start, batch_end in batches:
+            parsed_batch, success = self._process_proposition_batch_single(batch_chunks)
+
+            if success:
+                for i, (chunk, proposition_texts) in enumerate(zip(batch_chunks, parsed_batch)):
+                    if proposition_texts:
+                        base_metadata = {**chunk.metadata, "parent_content": chunk.content}
+                        prop_chunks = [
+                            Chunk(
+                                content=text,
+                                metadata=dict(base_metadata),
+                                document_id=chunk.document_id,
+                                document_title=chunk.document_title,
+                                page_span=chunk.page_span,
+                            )
+                            for text in proposition_texts
+                        ]
+                        result_all[batch_start + i] = prop_chunks
+                    else:
+                        result_all[batch_start + i] = [chunk]
+            else:
+                # Fall back to sequential
+                for i, chunk in enumerate(batch_chunks):
+                    result_all[batch_start + i] = self.chunk_to_propositions(chunk)
+
+    def _process_proposition_batches_parallel(
+        self, batches: list, result_all: list, max_workers: int
+    ) -> None:
+        """Process batches in parallel using ThreadPoolExecutor."""
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            # Submit all batch jobs
+            future_to_batch = {}
+            for batch_chunks, batch_start, batch_end in batches:
+                future = executor.submit(self._process_proposition_batch_single, batch_chunks)
+                future_to_batch[future] = (batch_chunks, batch_start, batch_end)
+
+            # Collect results as they complete
+            for future in as_completed(future_to_batch):
+                batch_chunks, batch_start, batch_end = future_to_batch[future]
+                try:
+                    parsed_batch, success = future.result()
+
+                    if success:
+                        for i, (chunk, proposition_texts) in enumerate(
+                            zip(batch_chunks, parsed_batch)
+                        ):
+                            if proposition_texts:
+                                base_metadata = {
+                                    **chunk.metadata,
+                                    "parent_content": chunk.content,
+                                }
+                                prop_chunks = [
+                                    Chunk(
+                                        content=text,
+                                        metadata=dict(base_metadata),
+                                        document_id=chunk.document_id,
+                                        document_title=chunk.document_title,
+                                        page_span=chunk.page_span,
+                                    )
+                                    for text in proposition_texts
+                                ]
+                                result_all[batch_start + i] = prop_chunks
+                            else:
+                                result_all[batch_start + i] = [chunk]
+                    else:
+                        # Fall back to sequential
+                        for i, chunk in enumerate(batch_chunks):
+                            result_all[batch_start + i] = self.chunk_to_propositions(chunk)
+
+                except Exception as e:
+                    print(f"Parallel batch processing error: {e}")
+                    # Fall back to sequential resolution
+                    for i, chunk in enumerate(batch_chunks):
+                        result_all[batch_start + i] = self.chunk_to_propositions(chunk)
+
+    def chunks_to_propositions_with_entities_batch(
+        self,
+        chunks: list[Chunk],
+        entities_list: list[list[str]],
+        batch_size: int = 5,
+    ) -> list[list[Chunk]]:
+        """Batch extraction with entity-aware grounding.
+
+        Args:
+            chunks: List of source chunks
+            entities_list: List of entity lists (parallel to chunks), one per chunk
+            batch_size: Maximum chunks per LLM call
+
+        Returns:
+            List of lists: entity-grounded proposition chunks for each input chunk
+        """
+        if not chunks or not entities_list or len(chunks) != len(entities_list):
+            return [[chunk] for chunk in chunks]
+
+        result_all: list[list[Chunk]] = []
+
+        # Process in batches
+        for batch_start in range(0, len(chunks), batch_size):
+            batch_end = min(batch_start + batch_size, len(chunks))
+            batch_chunks = chunks[batch_start:batch_end]
+            batch_entities_list = entities_list[batch_start:batch_end]
+
+            # Check if any chunk has entities; if all empty, fall back to basic extraction
+            has_any_entities = any(entities for entities in batch_entities_list)
+            if not has_any_entities:
+                # No entities, use basic batch extraction
+                batch_results = self.chunks_to_propositions_batch(batch_chunks, batch_size)
+                result_all.extend(batch_results)
+                continue
+
+            # For entity-aware batch, we'll use a unified entity list across the batch
+            # (simplified for now; can refine to per-chunk entity handling later)
+            unified_entities = list(set(e for entities in batch_entities_list for e in entities))
+
+            batch_texts = [c.content for c in batch_chunks]
+            actual_batch_size = self._calculate_max_batch_size(batch_texts)
+
+            if actual_batch_size < len(batch_chunks):
+                resolved_batch = self.chunks_to_propositions_with_entities_batch(
+                    batch_chunks,
+                    batch_entities_list,
+                    batch_size=actual_batch_size,
+                )
+                result_all.extend(resolved_batch)
+                continue
+
+            # Build entity-aware batch prompt
+            batch_prompt = self._build_batch_entity_aware_prompt(batch_texts, unified_entities)
+            try:
+                response = self._call_llm_with_prompt([{"role": "user", "content": batch_prompt}])
+
+                if response:
+                    parsed_batch = self._parse_batch_propositions_response(response, len(batch_chunks))
+
+                    if parsed_batch and len(parsed_batch) == len(batch_chunks):
+                        for chunk, proposition_texts in zip(batch_chunks, parsed_batch):
+                            if proposition_texts:
+                                base_metadata = {**chunk.metadata, "parent_content": chunk.content}
+                                prop_chunks = [
+                                    Chunk(
+                                        content=text,
+                                        metadata={**base_metadata, "entities": unified_entities},
+                                        document_id=chunk.document_id,
+                                        document_title=chunk.document_title,
+                                        page_span=chunk.page_span,
+                                    )
+                                    for text in proposition_texts
+                                ]
+                                result_all.append(prop_chunks)
+                            else:
+                                result_all.append([chunk])
+                    else:
+                        # Fallback: use sequential with entities
+                        print("Entity-aware batch parsing incomplete, falling back to sequential...")
+                        for chunk, entities in zip(batch_chunks, batch_entities_list):
+                            result_all.append(self.chunk_to_propositions_with_entities(chunk, entities))
+                else:
+                    result_all.extend([[chunk] for chunk in batch_chunks])
+
+            except Exception as e:
+                print(f"Entity-aware batch extraction error: {e}. Falling back...")
+                result_all.extend([[chunk] for chunk in batch_chunks])
+
+        return result_all
 
     # ------------------------------------------------------------------
     # Entity-aware proposition extraction (E2Graph integration)
@@ -284,7 +690,7 @@ class PropositionExtractor:
     def extract_propositions_from_full_text(self, document: str, entities: list[str] | None = None) -> list[str]:
         """Returns a list of self-contained propositions corresponding to the full document.
 
-        Cuts the text into chunks with sliding window context, extracts propositions from each,
+        Cuts the text into chunks, extracts propositions from each via batch processing,
         and returns them as a flat list. Propositions should NOT contain the \\n character,
         since they will be joined using it.
 
@@ -298,7 +704,7 @@ class PropositionExtractor:
         if not document or not document.strip():
             return []
 
-        # Split document into non-overlapping chunks (1000 char chunks for context)
+        # Split document into non-overlapping chunks (1000 char chunks)
         chunk_size = 1000
         chunks_no_overlap: list[str] = []
         for i in range(0, len(document), chunk_size):
@@ -306,32 +712,36 @@ class PropositionExtractor:
             if chunk:
                 chunks_no_overlap.append(chunk)
 
-        # Build sliding windows: each chunk gets context from up to 5 previous chunks
-        prev_n = 5
-        chunks_for_extraction: list[tuple[str, str]] = []
-        for i, chunk in enumerate(chunks_no_overlap):
-            start = max(0, i - prev_n)
-            context = " ".join(chunks_no_overlap[start:i]).strip()
-            chunks_for_extraction.append((chunk, context))
+        if not chunks_no_overlap:
+            return []
 
-        # Extract propositions for each chunk with context
+        # Extract propositions via batch processing
         all_propositions: list[str] = []
-        for chunk, context in chunks_for_extraction:
-            # Build prompt with context
-            context_prefix = f"Context:\n{context}\n\n" if context else ""
-            if entities:
-                prompt = context_prefix + self._build_entity_aware_prompt(chunk, entities)
-            else:
-                prompt = context_prefix + self._build_prompt(chunk)
+        batch_size = 5
 
+        for batch_start in range(0, len(chunks_no_overlap), batch_size):
+            batch_end = min(batch_start + batch_size, len(chunks_no_overlap))
+            batch_texts = chunks_no_overlap[batch_start:batch_end]
+
+            # Build batch prompt
+            if entities:
+                prompt = self._build_batch_entity_aware_prompt(batch_texts, entities)
+            else:
+                prompt = self._build_batch_prompt(batch_texts)
+
+            # Call LLM
             raw_response = self._call_llm_with_prompt([{"role": "user", "content": prompt}])
 
             if raw_response:
-                propositions = self._parse_propositions(raw_response)
-                for prop in propositions:
-                    # Force remove \n to ensure propositions are single-line
-                    clean_prop = prop.replace("\n", " ").strip()
-                    if clean_prop:
-                        all_propositions.append(clean_prop)
+                # Parse batch response
+                parsed_batch = self._parse_batch_propositions_response(raw_response, len(batch_texts))
+
+                if parsed_batch:
+                    for proposition_list in parsed_batch:
+                        for prop in proposition_list:
+                            # Force remove \n to ensure propositions are single-line
+                            clean_prop = prop.replace("\n", " ").strip()
+                            if clean_prop:
+                                all_propositions.append(clean_prop)
 
         return all_propositions

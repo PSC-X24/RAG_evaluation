@@ -168,7 +168,9 @@ class TestAzureHttpEmbed:
             azure_endpoint="https://my-endpoint.azure.com",
             azure_api_key="key123",
         )
-        with patch("src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             emb._azure_embed(["hello"], "search_document")
 
         url = mock_post.call_args[0][0]
@@ -179,7 +181,9 @@ class TestAzureHttpEmbed:
             azure_endpoint="https://ep.com",
             azure_api_key="secret-key",
         )
-        with patch("src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             emb._azure_embed(["x"], "search_query")
 
         headers = mock_post.call_args[1]["headers"]
@@ -192,7 +196,9 @@ class TestAzureHttpEmbed:
             azure_api_key="k",
             azure_model="embed-4.0",
         )
-        with patch("src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             emb._azure_embed(["x"], "search_document")
 
         payload = mock_post.call_args[1]["json"]
@@ -203,7 +209,9 @@ class TestAzureHttpEmbed:
             azure_endpoint="https://ep.com",
             azure_api_key="k",
         )
-        with patch("src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             emb._azure_embed(["text"], "search_query")
 
         payload = mock_post.call_args[1]["json"]
