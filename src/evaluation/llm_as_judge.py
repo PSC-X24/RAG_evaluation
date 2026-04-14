@@ -17,6 +17,11 @@ from pathlib import Path
 
 from src.components.inference.llm_client import LLMClient
 from src.core.models import Chunk
+from src.utils.inference import RateLimiter
+
+# Thread-safe rate limiter for batch API calls
+# 0.5 calls/sec = 2 second minimum interval between consecutive API calls
+_rate_limiter = RateLimiter(max_calls_per_second=0.5)
 
 _PROMPT_DIR = Path(__file__).resolve().parent / "prompt"
 
@@ -319,6 +324,9 @@ def binary_score_batch(
 
         chunk_objs = [make_chunk_obj(c) for c in chunks]
         try:
+            # Apply rate limiting (thread-safe) before making API call
+            _rate_limiter.wait_if_needed()
+            
             score = binary_score(q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
             return score
         except Exception as e:
@@ -401,6 +409,9 @@ def per_chunk_hit_score_batch(
     def _score_single(q: str, a: str, chunks: list[str]) -> float:
         """Score a single Q-A pair and return score (index tracking via futures_to_indices)."""
         try:
+            # Apply rate limiting (thread-safe) before making API call
+            _rate_limiter.wait_if_needed()
+            
             score = per_chunk_hit_score(
                 query=q,
                 answer=a,
