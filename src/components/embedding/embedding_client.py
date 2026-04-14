@@ -463,7 +463,8 @@ class SimpleAzureEmbeddingClient:
             if last_exc is not None:
                 raise last_exc
 
-        print()
+        if len(texts) > 1:
+            print()
         return all_embeddings
 
     @staticmethod
@@ -537,11 +538,13 @@ class SimpleAzureEmbeddingClient:
 
     def _normalize_input_type(self, input_type: str) -> str:
         normalized = input_type.strip().lower()
-        if normalized == "query":
-            return "search_query"
-        if normalized == "document":
-            return "search_document"
-        if normalized in {"search_query", "search_document", "clustering", "classification"}:
+        if normalized == "search_query":
+            return "query"
+        if normalized == "search_document":
+            return "document"
+        if normalized in {"clustering", "classification", "text"}:
+            return "text"
+        if normalized in {"query", "document"}:
             return normalized
         raise ValueError(
             f"Unsupported input_type: '{input_type}'. Supported types are 'search_query', 'search_document', and 'text'."
