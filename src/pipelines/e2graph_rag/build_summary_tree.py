@@ -66,6 +66,11 @@ from src.components.embedding.embedding_client import get_embedder
 from src.components.retrieval.bm25.rank import score_bm25
 from src.pipelines.e2graph_rag.extract_graph import SpacyExtractor
 from src.pipelines.e2graph_rag.prompt_dict import Prompts
+from src.utils.inference import RateLimiter
+
+# Thread-safe rate limiter for LLM calls
+# 0.5 calls/sec = 2 second minimum interval between consecutive LLM calls
+_rate_limiter = RateLimiter(max_calls_per_second=0.5)
 
 
 def sequential_merge(chunks: list[str], tokenizer: AutoTokenizer, overlap: int) -> str:
@@ -96,6 +101,8 @@ def load_cache_summary(cache_path: str) -> list[str]:
 def summarize_leaf(text: str, llm: Pipeline) -> list[str]:
     """Summarize the text into chunks."""
     prompt = Prompts["summarize_details"].format(content=text)
+    # Apply rate limiting (thread-safe) before LLM call
+    _rate_limiter.wait_if_needed()
     res: list[str] = llm(prompt)[0]["generated_text"][len(prompt) :]  # type: ignore
     return res
 
@@ -103,6 +110,8 @@ def summarize_leaf(text: str, llm: Pipeline) -> list[str]:
 def summarize_summary(text: str, llm: Pipeline) -> list[str]:
     """Summarize the summary into chunks."""
     prompt = Prompts["summarize_summary"].format(summary=text)
+    # Apply rate limiting (thread-safe) before LLM call
+    _rate_limiter.wait_if_needed()
     res: list[str] = llm(prompt)[0]["generated_text"][len(prompt) :]  # type: ignore
     return res
 
