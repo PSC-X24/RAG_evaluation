@@ -314,7 +314,7 @@ def binary_score_batch(
 
     def _score_single(q: str, a: str, chunks: list[str]) -> float:
         """Score a single Q-A pair with retry logic (5 attempts max).
-        
+
         Retries up to 5 times on failure. If all attempts fail, raises the exception.
         """
 
@@ -329,7 +329,7 @@ def binary_score_batch(
         chunk_objs = [make_chunk_obj(c) for c in chunks]
         max_retries = 5
         last_error = None
-        
+
         for attempt in range(1, max_retries + 1):
             try:
                 # Apply rate limiting (thread-safe) before making API call
@@ -349,9 +349,7 @@ def binary_score_batch(
                     time.sleep(0.5 * attempt)
                 else:
                     # All retries exhausted, raise the exception
-                    raise ValueError(
-                        f"Failed to score Q-A pair after {max_retries} attempts. Last error: {e}"
-                    ) from e
+                    raise ValueError(f"Failed to score Q-A pair after {max_retries} attempts. Last error: {e}") from e
 
     all_scores: list[float] = [0.0] * len(queries)
     futures_to_indices: dict = {}
@@ -424,12 +422,12 @@ def per_chunk_hit_score_batch(
 
     def _score_single(q: str, a: str, chunks: list[str]) -> float:
         """Score a single Q-A pair with retry logic (5 attempts max).
-        
+
         Retries up to 5 times on failure. If all attempts fail, raises the exception.
         """
         max_retries = 5
         last_error = None
-        
+
         for attempt in range(1, max_retries + 1):
             try:
                 # Apply rate limiting (thread-safe) before making API call
@@ -444,7 +442,6 @@ def per_chunk_hit_score_batch(
                     model=model,
                     prompt_path=prompt_path,
                 )
-                print(score)
                 return score
             except Exception as e:
                 last_error = e
@@ -458,9 +455,7 @@ def per_chunk_hit_score_batch(
                     time.sleep(0.5 * attempt)
                 else:
                     # All retries exhausted, raise the exception
-                    raise ValueError(
-                        f"Failed to score Q-A pair after {max_retries} attempts. Last error: {e}"
-                    ) from e
+                    raise ValueError(f"Failed to score Q-A pair after {max_retries} attempts. Last error: {e}") from e
 
     all_scores: list[float] = [0.0] * len(queries)
     futures_to_indices: dict = {}

@@ -391,6 +391,7 @@ class SimpleAzureEmbeddingClient:
         texts,
         batch_size: int = 32,
         input_type: str | None = None,
+        to_cache: bool = True,
     ) -> np.ndarray:
         """SentenceTransformer-compatible ``encode`` API.
 
@@ -399,21 +400,22 @@ class SimpleAzureEmbeddingClient:
         """
         if isinstance(texts, str):
             resolved = input_type or "search_query"
-            return np.array(self.embed(texts, input_type=resolved), dtype=np.float32)
+            return np.array(self.embed(texts, input_type=resolved, to_cache=to_cache), dtype=np.float32)
         resolved = input_type or "search_document"
         return np.array(
-            self.embed_batch(list(texts), batch_size=batch_size, input_type=resolved),
+            self.embed_batch(list(texts), batch_size=batch_size, input_type=resolved, to_cache=to_cache),
             dtype=np.float32,
         )
 
-    def embed(self, text: str, input_type: str = "search_query") -> list[float]:
-        return self.embed_batch([text], batch_size=1, input_type=input_type)[0]
+    def embed(self, text: str, input_type: str = "search_query", to_cache: bool = True) -> list[float]:
+        return self.embed_batch([text], batch_size=1, input_type=input_type, to_cache=to_cache)[0]
 
     def embed_batch(
         self,
         texts: list[str],
         batch_size: int = 32,
         input_type: str = "search_document",
+        to_cache: bool = True,
     ) -> list[list[float]]:
 
         normalized_input_type = self._normalize_input_type(input_type)
@@ -452,11 +454,13 @@ class SimpleAzureEmbeddingClient:
                     timer = time()
                     if missing_texts:
                         fresh_embeddings = self._azure_embed(missing_texts, normalized_input_type)
-                        for text, emb in zip(missing_texts, fresh_embeddings, strict=False):
-                            self._cache_put(text, normalized_input_type, emb)
+                        if to_cache:
+                            for text, emb in zip(missing_texts, fresh_embeddings, strict=False):
+                                self._cache_put(text, normalized_input_type, emb)
                         for offset, emb in zip(missing_indices, fresh_embeddings, strict=False):
                             cached[offset] = emb
-                        self._cache_flush(missing_texts, normalized_input_type)
+                        if to_cache:
+                            self._cache_flush(missing_texts, normalized_input_type)
                         print(
                             f"Batch in {time() - timer:.2f} with {len(missing_texts)}/{len(batch)} missing texts",
                             end=" ",

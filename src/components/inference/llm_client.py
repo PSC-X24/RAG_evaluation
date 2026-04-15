@@ -79,11 +79,19 @@ class _ChatNamespace:
         azure_api_key: str | None,
         azure_model: str | None,
         mistral_client: Mistral | None,
+        rate_limiter: RateLimiter | None = None,
     ) -> None:
         self._azure_endpoint = azure_endpoint
         self._azure_api_key = azure_api_key
         self._azure_model = azure_model
         self._mistral = mistral_client
+        self._rate_limiter = rate_limiter or self._create_rate_limiter()
+
+    @staticmethod
+    def _create_rate_limiter() -> RateLimiter:
+        max_calls_env = os.getenv("LLM_CLIENT_MAX_CALLS_PER_SECOND")
+        max_calls_per_second = float(max_calls_env) if max_calls_env else 2.0
+        return RateLimiter(max_calls_per_second=max_calls_per_second)
 
     def complete(self, *, model: str, messages: list[dict], **kwargs):
         """Route chat completion: Azure first, Mistral fallback."""
@@ -91,8 +99,9 @@ class _ChatNamespace:
 
         if azure_available:
             last_exc: Exception | None = None
-            for attempt in range(1, 5):
+            for attempt in range(1, 7):
                 try:
+                    self._rate_limiter.wait_if_needed()
                     return self._azure_complete(messages=messages, **kwargs)
                 except Exception as exc:
                     last_exc = exc
@@ -186,9 +195,10 @@ class LLMClient:
         azure_api_key: str | None = None,
         azure_model: str | None = None,
         mistral_api_key: str | None = None,
+        rate_limiter: RateLimiter | None = None,
     ) -> None:
         mistral = Mistral(api_key=mistral_api_key) if mistral_api_key else None
-        self.chat = _ChatNamespace(azure_endpoint, azure_api_key, azure_model, mistral)
+        self.chat = _ChatNamespace(azure_endpoint, azure_api_key, azure_model, mistral, rate_limiter=rate_limiter)
         self.embeddings = _EmbeddingsNamespace()
 
 

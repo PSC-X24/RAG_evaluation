@@ -564,7 +564,6 @@ class Retriever:
         if debug:
             print("Running legacy query for E²GraphRAG.")
             print(f"Extracted entities in the query: {entities}")
-            print(f"Retrieval start: {retrieval_start}")
 
         # step 2.0: set up the parameters.
         shortest_path_k = kwargs.get("shortest_path_k", 4)

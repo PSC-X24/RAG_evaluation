@@ -333,13 +333,17 @@ def build_tree(
     to_summarize = [f"summary_0_{i}" for i in range(summary_id_count)]
     level = 1
     # do summarize for the rest levels.
+    print("Entering iterative clustering and summarization for higher levels : ")
     while len(to_summarize) > 1.2 * merge_num:
+        print(f"Clustering {len(to_summarize)} nodes.")
         summary_clusters = _cluster_ids(strategy, to_summarize, merge_num, cache, to_cache=False)
         level_summaries: list[str] = ["" for _ in summary_clusters]
 
         def _summarize_summary_cluster(cluster_ids: list[str]) -> str:
             merged_chunks = sequential_merge(_merge_texts(cache, cluster_ids), tokenizer, 0)
             return summarize_summary(merged_chunks, llm)
+
+        print(f"Clustering done, beginning summarization of {len(summary_clusters)} clusters at level {level}...")
 
         completed_level = 0
         level_workers = min(64, len(summary_clusters))

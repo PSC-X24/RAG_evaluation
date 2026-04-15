@@ -971,7 +971,6 @@ class Retriever:
         # step 2.1: short circuit, if there is no entity, then return the naive dense retrieval.
         if debug:
             print(f"Extracted entities in the query: {entities}")
-            print(f"Retrieval start: {retrieval_start}")
 
         if retrieval_start == "dense":
             # we don't use entities
@@ -1003,7 +1002,7 @@ class Retriever:
             shortest_path_k = kwargs.get("shortest_path_k", 4)
         elif use_path:
             # step 2.2 (path): initialize the chunks by path-based retrieval.
-            path_max_len = kwargs.get("path_max_len", 4)
+            path_max_len = kwargs.get("path_max_len", 3)
             paths_per_pair = kwargs.get("paths_per_pair", 2)
             path_alpha = kwargs.get("path_alpha", 1.4)
             path_beta = kwargs.get("path_beta", 0.1)
