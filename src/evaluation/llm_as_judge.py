@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -312,7 +313,10 @@ def binary_score_batch(
         )
 
     def _score_single(q: str, a: str, chunks: list[str]) -> float:
-        """Score a single Q-A pair and return score (index tracking via futures_to_indices)."""
+        """Score a single Q-A pair with retry logic (5 attempts max).
+        
+        Retries up to 5 times on failure. If all attempts fail, raises the exception.
+        """
 
         # Create Chunk-like objects from strings
         def make_chunk_obj(content: str):
@@ -323,19 +327,31 @@ def binary_score_batch(
             return ChunkObj()
 
         chunk_objs = [make_chunk_obj(c) for c in chunks]
-        try:
-            # Apply rate limiting (thread-safe) before making API call
-            _rate_limiter.wait_if_needed()
+        max_retries = 5
+        last_error = None
+        
+        for attempt in range(1, max_retries + 1):
+            try:
+                # Apply rate limiting (thread-safe) before making API call
+                _rate_limiter.wait_if_needed()
 
-            score = binary_score(q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
-            return score
-        except Exception as e:
-            warnings.warn(
-                f"Error scoring Q-A pair: {e}. Returning 0.0.",
-                UserWarning,
-                stacklevel=3,
-            )
-            return 0.0
+                score = binary_score(q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
+                return score
+            except Exception as e:
+                last_error = e
+                if attempt < max_retries:
+                    warnings.warn(
+                        f"Error scoring Q-A pair (attempt {attempt}/{max_retries}): {e}. Retrying...",
+                        UserWarning,
+                        stacklevel=3,
+                    )
+                    # Small backoff before retry
+                    time.sleep(0.5 * attempt)
+                else:
+                    # All retries exhausted, raise the exception
+                    raise ValueError(
+                        f"Failed to score Q-A pair after {max_retries} attempts. Last error: {e}"
+                    ) from e
 
     all_scores: list[float] = [0.0] * len(queries)
     futures_to_indices: dict = {}
@@ -407,28 +423,44 @@ def per_chunk_hit_score_batch(
         return []
 
     def _score_single(q: str, a: str, chunks: list[str]) -> float:
-        """Score a single Q-A pair and return score (index tracking via futures_to_indices)."""
-        try:
-            # Apply rate limiting (thread-safe) before making API call
-            _rate_limiter.wait_if_needed()
+        """Score a single Q-A pair with retry logic (5 attempts max).
+        
+        Retries up to 5 times on failure. If all attempts fail, raises the exception.
+        """
+        max_retries = 5
+        last_error = None
+        
+        for attempt in range(1, max_retries + 1):
+            try:
+                # Apply rate limiting (thread-safe) before making API call
+                _rate_limiter.wait_if_needed()
 
-            score = per_chunk_hit_score(
-                query=q,
-                answer=a,
-                chunks=chunks,
-                llm=llm,
-                use_llm=True,
-                model=model,
-                prompt_path=prompt_path,
-            )
-            return score
-        except Exception as e:
-            warnings.warn(
-                f"Error scoring Q-A pair: {e}. Returning 0.0.",
-                UserWarning,
-                stacklevel=3,
-            )
-            return 0.0
+                score = per_chunk_hit_score(
+                    query=q,
+                    answer=a,
+                    chunks=chunks,
+                    llm=llm,
+                    use_llm=True,
+                    model=model,
+                    prompt_path=prompt_path,
+                )
+                print(score)
+                return score
+            except Exception as e:
+                last_error = e
+                if attempt < max_retries:
+                    warnings.warn(
+                        f"Error scoring Q-A pair (attempt {attempt}/{max_retries}): {e}. Retrying...",
+                        UserWarning,
+                        stacklevel=3,
+                    )
+                    # Small backoff before retry
+                    time.sleep(0.5 * attempt)
+                else:
+                    # All retries exhausted, raise the exception
+                    raise ValueError(
+                        f"Failed to score Q-A pair after {max_retries} attempts. Last error: {e}"
+                    ) from e
 
     all_scores: list[float] = [0.0] * len(queries)
     futures_to_indices: dict = {}
