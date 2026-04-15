@@ -697,6 +697,7 @@ class Retriever:
         shortest_path_k: int = 4,
         debug: bool = True,
     ) -> dict[str, list[str]]:
+        debug = False  # On est en prod
         if debug:
             print("[LocalRetrieval][Step2] graph_filter")
             print(f"[LocalRetrieval][Step2] entities={entities} shortest_path_k={shortest_path_k}")

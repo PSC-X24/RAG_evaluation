@@ -446,11 +446,7 @@ def per_chunk_hit_score_batch(
             except Exception as e:
                 last_error = e
                 if attempt < max_retries:
-                    warnings.warn(
-                        f"Error scoring Q-A pair (attempt {attempt}/{max_retries}): {e}. Retrying...",
-                        UserWarning,
-                        stacklevel=3,
-                    )
+                    print(f"Error scoring Q-A pair (attempt {attempt}/{max_retries}): {e}. Retrying...")
                     # Small backoff before retry
                     time.sleep(0.5 * attempt)
                 else:
@@ -482,20 +478,16 @@ def per_chunk_hit_score_batch(
                 idx = futures_to_indices[future]
                 all_scores[idx] = score
             except Exception as e:
-                warnings.warn(
-                    f"Future resolution failed: {e}. Returning 0.0.",
-                    UserWarning,
-                    stacklevel=2,
-                )
+                print(f"Future resolution failed: {e}. Returning 0.0.", UserWarning)
                 idx = futures_to_indices[future]
                 all_scores[idx] = 0.0
 
-                completed += 1
-                sys.stdout.write("\r" + _render_progress(completed, total))
-                sys.stdout.flush()
+            completed += 1
+            sys.stdout.write("\r" + _render_progress(completed, total))
+            sys.stdout.flush()
 
-            if total:
-                sys.stdout.write("\n")
-                sys.stdout.flush()
+    if total:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
 
     return all_scores

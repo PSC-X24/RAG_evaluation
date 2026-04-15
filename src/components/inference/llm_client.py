@@ -101,14 +101,11 @@ class _ChatNamespace:
             last_exc: Exception | None = None
             for attempt in range(1, 7):
                 try:
-                    self._rate_limiter.wait_if_needed()
                     return self._azure_complete(messages=messages, **kwargs)
                 except Exception as exc:
                     last_exc = exc
-                    if attempt < 3:
-                        sleep(0.5 * attempt)
-                        continue
-                    break
+                    sleep(0.7 * attempt)
+                    continue
 
             raise RuntimeError(f"Azure chat completion failed after {attempt} attempts: {last_exc}") from last_exc
         else:
@@ -129,6 +126,7 @@ class _ChatNamespace:
         if kwargs.get("temperature") is not None:
             payload["temperature"] = kwargs.pop("temperature")
 
+        self._rate_limiter.wait_if_needed()
         resp = requests.post(url, headers=headers, json=payload, timeout=120)
         resp.raise_for_status()
         data = resp.json()
