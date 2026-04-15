@@ -123,7 +123,9 @@ class E2GraphDatabase(Database):
             recycle_cache=use_cache,
             cache_folder=self.cache_folder,
         )
+        print("Summary tree built. Now building entity graph...")
         self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
+        print("Entity graph built.")
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
 

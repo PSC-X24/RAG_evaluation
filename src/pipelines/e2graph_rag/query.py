@@ -510,6 +510,7 @@ class Retriever:
 
         If ``debug`` is True, logs each step with truncation guards for large outputs.
         """
+        debug = False  # On est en prod
         max_pairs_log = 8
         # max_paths_log = 6
         max_candidates_log = 8
@@ -699,7 +700,7 @@ class Retriever:
         if debug:
             print("[LocalRetrieval][Step2] graph_filter")
             print(f"[LocalRetrieval][Step2] entities={entities} shortest_path_k={shortest_path_k}")
-
+        debug = False  # On est en prod
         # initialize by shortest path
         shortest_path = self.graph_filter(entities, shortest_path_k)
         # it returns the list of pairs existing shortest path shorter than k.

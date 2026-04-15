@@ -72,6 +72,14 @@ from src.utils.inference import RateLimiter
 # 0.5 calls/sec = ~2.0 second minimum interval between consecutive LLM calls
 _rate_limiter = RateLimiter(max_calls_per_second=0.5)
 
+# Fix random seeds for reproducibility in clustering
+import random
+
+import numpy as np
+
+random.seed(0)
+np.random.seed(0)
+
 
 def sequential_merge(chunks: list[str], tokenizer: AutoTokenizer, overlap: int) -> str:
     """Merge the chunks into a single text."""
@@ -133,6 +141,7 @@ def _cluster_ids(
     cluster_size: int,
     cache: dict[str, dict],
     nlp=SpacyExtractor(),
+    to_cache: bool = True,
 ) -> list[list[str]]:
     """
     Supported strategies:
@@ -161,7 +170,7 @@ def _cluster_ids(
     if strategy in ("k-means", "k-clusters"):
         embedder = get_embedder()
         texts = _merge_texts(cache, node_ids)
-        embeddings = embedder.encode(texts, batch_size=64, input_type="clustering")
+        embeddings = embedder.encode(texts, batch_size=64, input_type="clustering", to_cache=to_cache)
         k = max(2, math.ceil(len(node_ids) / cluster_size))
 
         if strategy == "k-means":
@@ -325,7 +334,7 @@ def build_tree(
     level = 1
     # do summarize for the rest levels.
     while len(to_summarize) > 1.2 * merge_num:
-        summary_clusters = _cluster_ids(strategy, to_summarize, merge_num, cache)
+        summary_clusters = _cluster_ids(strategy, to_summarize, merge_num, cache, to_cache=False)
         level_summaries: list[str] = ["" for _ in summary_clusters]
 
         def _summarize_summary_cluster(cluster_ids: list[str]) -> str:

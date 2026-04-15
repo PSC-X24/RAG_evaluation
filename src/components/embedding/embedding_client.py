@@ -652,7 +652,7 @@ class LocalEmbeddingClient(EmbeddingClient):
 FallbackEmbedder = EmbeddingClient
 
 
-def get_embedder() -> EmbeddingClient:
+def get_embedder() -> SimpleAzureEmbeddingClient:
     """Build a fallback embedding client from environment variables."""
     load_dotenv()
     cohere_endpoint = os.getenv("AZURE_COHERE_API_ENDPOINT")

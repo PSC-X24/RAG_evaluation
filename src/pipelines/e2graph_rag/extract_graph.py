@@ -58,6 +58,7 @@ import logging
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from enum import Enum
 from itertools import combinations
 
@@ -370,7 +371,35 @@ def save_appearance_count(result, cache_path: str):
         json.dump(result, f, indent=4)
 
 
-def extract_graph(text: list[str], nlp: Extractor, cache_folder: str, use_cache=True):
+def _resolve_extraction_workers(text_count: int, max_workers: int | None) -> int:
+    """Resolve number of workers used for graph extraction."""
+    if text_count <= 1:
+        return 1
+    if max_workers is not None:
+        return max(1, min(max_workers, text_count))
+    workers_env = os.getenv("E2GRAPH_EXTRACT_WORKERS")
+    if workers_env:
+        try:
+            parsed = int(workers_env)
+            return max(1, min(parsed, text_count))
+        except ValueError:
+            logger.warning("Invalid E2GRAPH_EXTRACT_WORKERS value '%s'. Falling back to auto setting.", workers_env)
+    cpu_count = os.cpu_count() or 1
+    return max(1, min(text_count, min(8, cpu_count)))
+
+
+def _extract_single_chunk(i: int, chunk: str, nlp: Extractor):
+    """Run graph extraction for a single chunk and keep its index."""
+    return i, nlp.naive_extract_graph(chunk)
+
+
+def extract_graph(
+    text: list[str],
+    nlp: Extractor,
+    cache_folder: str,
+    use_cache: bool = True,
+    max_workers: int | None = None,
+):
     """Extract the entity graph from the text chunks."""
     extract_start_time = time.time()
     if (
@@ -391,11 +420,19 @@ def extract_graph(text: list[str], nlp: Extractor, cache_folder: str, use_cache=
         edges = []
         index = {}
         appearance_count = {}
+        workers = _resolve_extraction_workers(len(text), max_workers)
 
-        for i, chunk in enumerate(text):
-            if i % 10 == 1:
-                logger.info(f"Now extracting the {i}th chunk...")
-            naive_result = nlp.naive_extract_graph(chunk)
+        if workers == 1:
+            iterator = ((_extract_single_chunk(i, chunk, nlp)) for i, chunk in enumerate(text))
+        else:
+            print(f"Extracting {len(text)} chunks with {workers} workers using method {nlp.method}...")
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                futures = [executor.submit(_extract_single_chunk, i, chunk, nlp) for i, chunk in enumerate(text)]
+                iterator = (future.result() for future in as_completed(futures))
+
+        for i, naive_result in iterator:
+            if i % 50 == 1:
+                print(f"Now extracting chunk {i}/{len(text)} with method {nlp.method}...")
             # not merge the entities.
             appearance_count[f"leaf_{i}"] = naive_result["appearance_count"]
 
@@ -411,7 +448,7 @@ def extract_graph(text: list[str], nlp: Extractor, cache_folder: str, use_cache=
             for pair, weight in naive_result["cooccurrence"].items():
                 head, tail = pair
                 edges.append([head, tail, weight])
-
+        print("Entity extraction done. Now building the graph...")
         # build the graph.
         G = build_graph(edges)
         # save the graph and index.
@@ -419,6 +456,7 @@ def extract_graph(text: list[str], nlp: Extractor, cache_folder: str, use_cache=
         save_index(index, index_file_path)
         save_appearance_count(appearance_count, appearance_count_file_path)
         extract_end_time = time.time()
+        print(f"Graph extraction and saving done. Time taken: {extract_end_time - extract_start_time} seconds.")
         return (G, index, appearance_count), extract_end_time - extract_start_time
 
 
