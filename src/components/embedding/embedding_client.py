@@ -62,7 +62,7 @@ class EmbeddingClient:
     def encode(
         self,
         texts,
-        batch_size: int = 16,
+        batch_size: int = 64,
         input_type: str | None = None,
     ) -> np.ndarray:
         """SentenceTransformer-compatible ``encode`` API.
@@ -385,6 +385,26 @@ class SimpleAzureEmbeddingClient:
         self._cache_shards: dict[str, dict[str, list[float]]] = {}
         self._cache_loaded: set[str] = set()
         print("Initialized SimpleAzureEmbeddingClient with endpoint:", endpoint)
+
+    def encode(
+        self,
+        texts,
+        batch_size: int = 32,
+        input_type: str | None = None,
+    ) -> np.ndarray:
+        """SentenceTransformer-compatible ``encode`` API.
+
+        Returns a 1-D array for a single string or a 2-D ``(n, dim)`` array
+        for a list of strings.
+        """
+        if isinstance(texts, str):
+            resolved = input_type or "search_query"
+            return np.array(self.embed(texts, input_type=resolved), dtype=np.float32)
+        resolved = input_type or "search_document"
+        return np.array(
+            self.embed_batch(list(texts), batch_size=batch_size, input_type=resolved),
+            dtype=np.float32,
+        )
 
     def embed(self, text: str, input_type: str = "search_query") -> list[float]:
         return self.embed_batch([text], batch_size=1, input_type=input_type)[0]

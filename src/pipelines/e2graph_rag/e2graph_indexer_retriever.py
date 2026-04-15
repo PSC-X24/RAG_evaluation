@@ -290,7 +290,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             llm=self.llm,
             tokenizer=self.tokenizer,
             overlap=overlap,
-            merge_num=16,
+            merge_num=32,
             use_cache=authorize_cache_recycling,
             strategy=self.strategy,
         )
