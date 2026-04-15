@@ -52,6 +52,7 @@ import json
 import math
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from textwrap import shorten
 from typing import Any
 
@@ -175,13 +176,26 @@ def _cluster_ids(
 
     if strategy in ("entity", "entity-normalized"):
         texts = _merge_texts(cache, node_ids)
-        entity_counts: list[dict[str, int]] = []
+        entity_counts: list[dict[str, int]] = [{} for _ in texts]
         all_entities: set[str] = set()
-        for text in texts:
-            appearance = nlp(text)["appearance_count"]
-            entity_counts.append(appearance)
-            all_entities.update(appearance.keys())
 
+        def _extract_appearance(text: str) -> dict[str, int]:
+            return nlp(text)["appearance_count"]
+
+        max_workers = os.cpu_count() or 16
+        processed = 0
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures_to_idx = {executor.submit(_extract_appearance, text): idx for idx, text in enumerate(texts)}
+            for future in as_completed(futures_to_idx):
+                idx = futures_to_idx[future]
+                appearance = future.result()
+                entity_counts[idx] = appearance
+                all_entities.update(appearance.keys())
+
+                processed += 1
+                if processed % 100 == 0 or processed == len(texts):
+                    print(f"Processing text {processed}/{len(texts)}...")
+        print("Appearance counts computed.")
         if not all_entities:
             return _cluster_ids(
                 "k-means", node_ids, cluster_size, cache
@@ -196,6 +210,7 @@ def _cluster_ids(
         # BM25 matrix: rows are chunks, columns are entities.
         bm25_matrix: list[list[float]] = []
         for doc_idx, counts in enumerate(entity_counts):
+            print(f"Computing BM25 for document {doc_idx + 1}/{n_docs} with {len(counts)} entities...")
             dl = doc_lengths[doc_idx] if doc_lengths else 0.0
             row: list[float] = []
             for entity in entities:
@@ -256,12 +271,18 @@ def build_tree(
             "children": None,
             "parent": None,
         }
+    print(
+        f"Initial leaf nodes created: {len(text_chunks)}. Merging by approximate merge_num={merge_num} with strategy='{strategy}'..."
+    )
 
     # do summarize for the first level.
     summary_id_count = 0
     leaf_ids = [f"leaf_{i}" for i in range(len(text_chunks))]
     leaf_clusters = _cluster_ids(strategy, leaf_ids, merge_num, cache)
-    for cluster_ids in leaf_clusters:
+    print("First level clustering done. Number of clusters formed:", len(leaf_clusters))
+    for i, cluster_ids in enumerate(leaf_clusters):
+        if i % 5 == 0:
+            print(f"Summarizing cluster {i + 1}/{len(leaf_clusters)} of leaf nodes: {cluster_ids}")
         merged_chunks = sequential_merge(
             _merge_texts(cache, cluster_ids), tokenizer, overlap if strategy == "document" else 0
         )
@@ -281,7 +302,8 @@ def build_tree(
     while len(to_summarize) > 1.2 * merge_num:
         new_summary_id_count = 0
         summary_clusters = _cluster_ids(strategy, to_summarize, merge_num, cache)
-        for cluster_ids in summary_clusters:
+        for i, cluster_ids in enumerate(summary_clusters):
+            print("Summarizing summaries at level", level, "cluster", i + 1, "/", len(summary_clusters))
             # for summary, there is no overlap.
             merged_chunks = sequential_merge(_merge_texts(cache, cluster_ids), tokenizer, 0)
             # for summary, using different prompt.
