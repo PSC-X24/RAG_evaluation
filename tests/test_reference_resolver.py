@@ -44,7 +44,7 @@ def main():
     # Try to use real Mistral API if available
     if api_key:
         try:
-            from src.extensions.ReferenceResolver.ReferenceResolver import ReferenceResolver
+            from src.components.augmentation.reference_resolver import ReferenceResolver
 
             resolver = ReferenceResolver(api_key=api_key)
             use_real_api = True

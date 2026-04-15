@@ -1,0 +1,6 @@
+{
+  "system": "You judge whether retrieved passages support a proposed answer. Reply with exactly YES if the passages contain sufficient evidence, or exactly NO if they do not. No other words.",
+  "user_template": "Question:\n{query}\n\nProposed answer:\n{answer}\n\nRetrieved context:\n{context}\n\nDo the passages support the proposed answer? Reply YES or NO only.",
+  "system_per_chunk": "You judge whether each retrieved chunk is relevant to the question and materially helps write the proposed answer. Reply with YES or NO for each chunk. Only say YES if and only if the chunk contains evidence that supports the proposed answer in the context of the question. Ignore unrelated or merely similar content.",
+  "user_template_per_chunk": "Question:\n{query}\n\nProposed answer:\n{answer}\n\nRetrieved chunks ({chunk_count}):\n{context}\n\nReturn exactly {chunk_count} lines, one per chunk, in the same order, with this strict format:\n1: YES\n2: NO\n...\nDo not add any extra text."
+}

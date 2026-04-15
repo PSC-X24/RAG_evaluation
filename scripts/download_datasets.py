@@ -1,16 +1,54 @@
-## Script to download datasets systematically
+# Script to download datasets systematically
 
 import argparse
+import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
-from huggingface_hub import snapshot_download
+
+# Add project root to sys.path so `import src` works
+project_root = Path().resolve().parents[0]
+# add "/RAG_Evaluation"
+project_root = project_root / "RAG_Evaluation"
+print(str(project_root))
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+
+from src.datasets import (
+    FinanceQA,
+    InsuranceQA,
+    LaFontaineQA,
+    PaulGrahamQA,
+    VidoreV3ComputerScience,
+    VidoreV3Energy,
+    VidoreV3FinanceEn,
+    VidoreV3FinanceFr,
+    VidoreV3Hr,
+    VidoreV3Industrial,
+    VidoreV3Pharmaceuticals,
+    VidoreV3Physics,
+)
 
 load_dotenv()
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
-    DATASETS = ["lafontaineQA", "insuranceQA", "paulgrahamQA", "financeQA"]
+    DATASET_CLASSES = {
+        "lafontaineQA": LaFontaineQA,
+        "insuranceQA": InsuranceQA,
+        "paulgrahamQA": PaulGrahamQA,
+        "financeQA": FinanceQA,
+        "vidore_v3_hr": VidoreV3Hr,
+        "vidore_v3_finance_en": VidoreV3FinanceEn,
+        "vidore_v3_industrial": VidoreV3Industrial,
+        "vidore_v3_pharmaceuticals": VidoreV3Pharmaceuticals,
+        "vidore_v3_computer_science": VidoreV3ComputerScience,
+        "vidore_v3_energy": VidoreV3Energy,
+        "vidore_v3_physics": VidoreV3Physics,
+        "vidore_v3_finance_fr": VidoreV3FinanceFr,
+    }
+    DATASETS = list(DATASET_CLASSES.keys())
 
     parser.add_argument(
         "-d",
@@ -39,13 +77,7 @@ if __name__ == "__main__":
 
     for ds in args.dataset:
         print(f"Downloading {ds}...")
-        REPO_ID = f"laive/{ds}"
-        snapshot_download(
-            repo_id=REPO_ID,
-            repo_type="dataset",
-            local_dir=f"./data/{ds}/",
-            force_download=args.force,
-        )
+        DATASET_CLASSES[ds].download(root="data", force_download=args.force)
 
     print("Downloaded each dataset succesfully")
     exit(0)

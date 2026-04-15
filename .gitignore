@@ -1,5 +1,6 @@
 data/*/
 data/
+uv.lock
 
 # Secrets
 .env
@@ -17,10 +18,9 @@ env
 cache/
 __pycache__/
 rag_evaluation.egg-info/
+.ruff_cache
+.pytest_cache
 benchmarks/
 
 # Notebooks
 .ipynb_checkpoints
-
-#testing
-data\polys

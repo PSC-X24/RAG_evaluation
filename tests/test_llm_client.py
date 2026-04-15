@@ -33,7 +33,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv()
 
-from src.pipelines.llm_client import (  # noqa: E402
+from src.components.inference.llm_client import (  # noqa: E402
     LLMClient,
     LLMPipelineWrapper,
     _ChatNamespace,
@@ -44,7 +44,6 @@ from src.pipelines.llm_client import (  # noqa: E402
     get_default_llm,
     get_llm_client,
 )
-
 
 # ---------------------------------------------------------------------------
 # _ChatResponse — dataclass shape tests
@@ -188,7 +187,9 @@ class TestAzureHttpCall:
 
     def test_url_construction(self):
         ns = _ChatNamespace("https://my-endpoint.azure.com", "key123", "model-abc", None)
-        with patch("src.pipelines.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[{"role": "user", "content": "hi"}])
 
         call_args = mock_post.call_args
@@ -196,7 +197,9 @@ class TestAzureHttpCall:
 
     def test_authorization_header(self):
         ns = _ChatNamespace("https://ep.com", "secret-key", None, None)
-        with patch("src.pipelines.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[])
 
         headers = mock_post.call_args[1]["headers"]
@@ -205,7 +208,9 @@ class TestAzureHttpCall:
 
     def test_model_in_payload(self):
         ns = _ChatNamespace("https://ep.com", "k", "my-model", None)
-        with patch("src.pipelines.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[{"role": "user", "content": "x"}])
 
         payload = mock_post.call_args[1]["json"]
@@ -213,7 +218,9 @@ class TestAzureHttpCall:
 
     def test_no_model_when_none(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch("src.pipelines.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[])
 
         payload = mock_post.call_args[1]["json"]
@@ -221,7 +228,9 @@ class TestAzureHttpCall:
 
     def test_temperature_forwarded(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch("src.pipelines.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[], temperature=0.7)
 
         payload = mock_post.call_args[1]["json"]
@@ -229,7 +238,9 @@ class TestAzureHttpCall:
 
     def test_default_max_tokens(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch("src.pipelines.llm_client.requests.post", return_value=self._mock_post_success()) as mock_post:
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
+        ) as mock_post:
             ns._azure_complete(messages=[])
 
         payload = mock_post.call_args[1]["json"]
@@ -237,7 +248,9 @@ class TestAzureHttpCall:
 
     def test_response_wrapping(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch("src.pipelines.llm_client.requests.post", return_value=self._mock_post_success("hello azure")):
+        with patch(
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success("hello azure")
+        ):
             result = ns._azure_complete(messages=[])
 
         assert isinstance(result, _ChatResponse)
@@ -249,7 +262,7 @@ class TestAzureHttpCall:
         ns = _ChatNamespace("https://ep.com", "k", None, None)
         mock_resp = MagicMock()
         mock_resp.raise_for_status.side_effect = req.exceptions.HTTPError("429 Too Many Requests")
-        with patch("src.pipelines.llm_client.requests.post", return_value=mock_resp):
+        with patch("src.components.inference.llm_client.requests.post", return_value=mock_resp):
             with pytest.raises(req.exceptions.HTTPError):
                 ns._azure_complete(messages=[])
 
@@ -277,7 +290,7 @@ class TestEmbeddingsNamespace:
         assert ns._embedder is None
         mock_embedder = MagicMock()
         mock_embedder.embed_batch.return_value = [[0.5]]
-        with patch("src.pipelines.embedding_client.get_embedder", return_value=mock_embedder):
+        with patch("src.components.embedding.embedding_client.get_embedder", return_value=mock_embedder):
             result = ns.create(model="m", inputs=["x"])
         assert ns._embedder is mock_embedder
         assert result.data[0].embedding == [0.5]
@@ -310,13 +323,16 @@ class TestGetLlmClientFactory:
             "MISTRAL_API_KEY": "mi-key",
         }
         with patch.dict(os.environ, env, clear=False):
-            with patch.dict(os.environ, {
-                "AZURE_MISTRALAI_API_ENDPOINT": "",
-                "AZURE_MISTRALAI_API_KEY": "",
-            }):
+            with patch.dict(
+                os.environ,
+                {
+                    "AZURE_MISTRALAI_API_ENDPOINT": "",
+                    "AZURE_MISTRALAI_API_KEY": "",
+                },
+            ):
                 client = get_llm_client()
 
-        assert client.chat._azure_endpoint == ""
+        assert client.chat._azure_endpoint in ("", None)
         assert client.chat._mistral is not None
 
     def test_only_azure(self):
@@ -333,12 +349,16 @@ class TestGetLlmClientFactory:
         assert client.chat._mistral is None
 
     def test_no_credentials_raises(self):
-        with patch.dict(os.environ, {
-            "AZURE_MISTRALAI_API_ENDPOINT": "",
-            "AZURE_MISTRALAI_API_KEY": "",
-            "AZURE_MISTRALAI_MODEL": "",
-            "MISTRAL_API_KEY": "",
-        }, clear=False):
+        with patch.dict(
+            os.environ,
+            {
+                "AZURE_MISTRALAI_API_ENDPOINT": "",
+                "AZURE_MISTRALAI_API_KEY": "",
+                "AZURE_MISTRALAI_MODEL": "",
+                "MISTRAL_API_KEY": "",
+            },
+            clear=False,
+        ):
             with pytest.raises(ValueError, match="No LLM credentials found"):
                 get_llm_client()
 
@@ -351,10 +371,10 @@ class TestGetLlmClientFactory:
 class TestConsumerCompatibility:
     """Ensure the refactored classes can be instantiated and use the client.
 
-    ``patch`` must target the name **where it is looked up** (the consumer
-    module), not where it is defined (``llm_client``), because each consumer
-    does ``from src.pipelines.llm_client import get_llm_client`` which binds
-    a local reference at import time.
+    ``patch`` must target **where the name is resolved** when the consumer runs:
+    e.g. ``get_llm_client`` in ``src.components.inference.llm_client`` for
+    :class:`LLMPipelineWrapper`, or in each ``src.components.augmentation.*``
+    submodule for HyDE / propositions / reference resolver.
     """
 
     @staticmethod
@@ -363,8 +383,8 @@ class TestConsumerCompatibility:
 
     def test_mistral_inference_no_api_key(self):
         mc = self._mock_client()
-        with patch("src.pipelines.mistralInference.get_llm_client", return_value=mc):
-            from src.pipelines.mistralInference import MistralInference
+        with patch("src.components.inference.mistral_inference.get_llm_client", return_value=mc):
+            from src.components.inference.mistral_inference import MistralInference
 
             inf = MistralInference(model="mistral-medium")
         assert inf.client is mc
@@ -378,15 +398,18 @@ class TestConsumerCompatibility:
 
     def test_get_default_llm_factory(self):
         mc = self._mock_client()
-        with patch("src.pipelines.llm_client.get_llm_client", return_value=mc):
+        with patch("src.components.inference.llm_client.get_llm_client", return_value=mc):
             wrapper = get_default_llm()
         assert wrapper.client is mc
         assert wrapper.model == "mistral-medium"
 
     def test_reference_resolver_accepts_api_key(self):
         mc = self._mock_client()
-        with patch("src.extensions.ReferenceResolver.ReferenceResolver.get_llm_client", return_value=mc):
-            from src.extensions.ReferenceResolver.ReferenceResolver import ReferenceResolver
+        with patch(
+            "src.components.augmentation.reference_resolver.reference_resolver.get_llm_client",
+            return_value=mc,
+        ):
+            from src.components.augmentation.reference_resolver import ReferenceResolver
 
             resolver = ReferenceResolver(api_key="ignored-key", model="mistral-small-latest")
         assert resolver.client is mc
@@ -394,32 +417,44 @@ class TestConsumerCompatibility:
 
     def test_reference_resolver_no_args(self):
         mc = self._mock_client()
-        with patch("src.extensions.ReferenceResolver.ReferenceResolver.get_llm_client", return_value=mc):
-            from src.extensions.ReferenceResolver.ReferenceResolver import ReferenceResolver
+        with patch(
+            "src.components.augmentation.reference_resolver.reference_resolver.get_llm_client",
+            return_value=mc,
+        ):
+            from src.components.augmentation.reference_resolver import ReferenceResolver
 
             resolver = ReferenceResolver()
         assert resolver.client is mc
 
     def test_proposition_extractor_accepts_api_key(self):
         mc = self._mock_client()
-        with patch("src.extensions.Propositions.Propositions.get_llm_client", return_value=mc):
-            from src.extensions.Propositions.Propositions import PropositionExtractor
+        with patch(
+            "src.components.augmentation.propositions.propositions.get_llm_client",
+            return_value=mc,
+        ):
+            from src.components.augmentation.propositions import PropositionExtractor
 
             ext = PropositionExtractor(api_key="ignored", model="mistral-small-latest")
         assert ext.client is mc
 
     def test_proposition_extractor_no_args(self):
         mc = self._mock_client()
-        with patch("src.extensions.Propositions.Propositions.get_llm_client", return_value=mc):
-            from src.extensions.Propositions.Propositions import PropositionExtractor
+        with patch(
+            "src.components.augmentation.propositions.propositions.get_llm_client",
+            return_value=mc,
+        ):
+            from src.components.augmentation.propositions import PropositionExtractor
 
             ext = PropositionExtractor()
         assert ext.client is mc
 
     def test_hyde_accepts_api_key(self):
         mc = self._mock_client()
-        with patch("src.extensions.HyDE.HyDE.get_llm_client", return_value=mc):
-            from src.extensions.HyDE.HyDE import HyDE
+        with patch(
+            "src.components.augmentation.hyde.hyde.get_llm_client",
+            return_value=mc,
+        ):
+            from src.components.augmentation.hyde import HyDE
 
             h = HyDE(api_key="ignored", model="mistral-small-latest", num_hypothetical_docs=2)
         assert h.client is mc
@@ -427,8 +462,11 @@ class TestConsumerCompatibility:
 
     def test_hyde_no_api_key(self):
         mc = self._mock_client()
-        with patch("src.extensions.HyDE.HyDE.get_llm_client", return_value=mc):
-            from src.extensions.HyDE.HyDE import HyDE
+        with patch(
+            "src.components.augmentation.hyde.hyde.get_llm_client",
+            return_value=mc,
+        ):
+            from src.components.augmentation.hyde import HyDE
 
             h = HyDE()
         assert h.client is mc
@@ -454,7 +492,7 @@ class TestFallbackEndToEnd:
         mock_http_resp.json.return_value = {"choices": [{"message": {"content": "azure says hi"}}]}
         mock_http_resp.raise_for_status = MagicMock()
 
-        with patch("src.pipelines.llm_client.requests.post", return_value=mock_http_resp):
+        with patch("src.components.inference.llm_client.requests.post", return_value=mock_http_resp):
             resp = client.chat.complete(model="any", messages=[{"role": "user", "content": "test"}])
 
         assert resp.choices[0].message.content == "azure says hi"
@@ -472,7 +510,7 @@ class TestFallbackEndToEnd:
         )
         client.chat._mistral = mock_mistral
 
-        with patch("src.pipelines.llm_client.requests.post", side_effect=ConnectionError("offline")):
+        with patch("src.components.inference.llm_client.requests.post", side_effect=ConnectionError("offline")):
             resp = client.chat.complete(model="mistral-medium", messages=[{"role": "user", "content": "test"}])
 
         assert resp.choices[0].message.content == "mistral says hi"
@@ -483,9 +521,7 @@ class TestFallbackEndToEnd:
 # Integration tests — real API calls (skipped when credentials absent)
 # ---------------------------------------------------------------------------
 
-_has_azure = bool(
-    os.getenv("AZURE_MISTRALAI_API_ENDPOINT") and os.getenv("AZURE_MISTRALAI_API_KEY")
-)
+_has_azure = bool(os.getenv("AZURE_MISTRALAI_API_ENDPOINT") and os.getenv("AZURE_MISTRALAI_API_KEY"))
 _has_mistral = bool(os.getenv("MISTRAL_API_KEY"))
 
 
@@ -522,9 +558,7 @@ def test_integration_mistral_fallback():
     print(f"[Mistral fallback integration] response: {content.strip()!r}")
 
 
-_has_cohere = bool(
-    os.getenv("AZURE_COHERE_API_ENDPOINT") and os.getenv("COHERE_API_KEY")
-)
+_has_cohere = bool(os.getenv("AZURE_COHERE_API_ENDPOINT") and os.getenv("COHERE_API_KEY"))
 
 
 @pytest.mark.skipif(

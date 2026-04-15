@@ -3,17 +3,17 @@ name = "rag-evaluation"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = "==3.12.9"
 dependencies = [
     "python-dotenv",
-    "mistralai",
+    "mistralai>=2.3.2",
     "langchain-core",
+    "pymupdf",
     "tqdm>=4.67.3",
     "datasets>=4.8.4",
     "pydantic>=2.12.5",
     "rich>=14.3.3",
     "pdfplumber>=0.11.9",
-    "dotenv>=0.9.9",
     "huggingface-hub>=0.36.2",
     "nltk>=3.9.3",
     "faiss-cpu==1.9.0.post1",
@@ -29,14 +29,20 @@ dependencies = [
     "torch==2.9.1",
     "transformers==4.48.0",
     "ruff",
+    "pytest>=8.4.2",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 120
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "N"]
-ignore = ["E501", "E722", "N812", "D100", "D102", "D103", "D105", "D107", "N999", "N806", "N803", "N816"]
+ignore = ["E501", "E722", "N812", "D100", "D102", "D103", "D105", "D107", "N806", "N803", "N816"]
 fixable = ["ALL"]
 unfixable = ["F401", "F841"]
 

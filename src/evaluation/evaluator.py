@@ -1,6 +1,6 @@
 """Evaluator for retrieval metrics on RagDatasetAnswers."""
 
-from src.document_models import (
+from src.core.models import (
     RagAnswer,
     RagDatasetAnswer,
     RagDatasetAnswers,

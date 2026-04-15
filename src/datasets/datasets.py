@@ -6,23 +6,23 @@ from typing import TYPE_CHECKING
 
 from tqdm import tqdm
 
-from src.document_models import (
+from src.components.chunking import BaselineChunker
+from src.core.models import (
     RagDataset,
     RagDatasetQuestion,
     SourceDocument,
     ValidationScores,
 )
-from src.pipelines.baselineChunker import BaselineChunker
 
 if TYPE_CHECKING:
-    from src.extensions.Propositions import PropositionExtractor
-    from src.extensions.ReferenceResolver import ReferenceResolver
+    from src.components.augmentation.propositions import PropositionExtractor
+    from src.components.augmentation.reference_resolver import ReferenceResolver
 
 DATA_DIR = Path("data")
 DATASET_JSON_FILENAME = "dataset.json"
 
 
-def load_dataset(dataset_name: str) -> RagDataset | None:
+def load_dataset(dataset_name: str, data_dir: Path = DATA_DIR) -> RagDataset | None:
     """Load a dataset from its JSON file.
 
     Args:
@@ -38,11 +38,11 @@ def load_dataset(dataset_name: str) -> RagDataset | None:
 
     """
     # Check if dataset directory exists
-    if not (DATA_DIR / dataset_name).exists():
-        raise ValueError(f"Dataset '{dataset_name}' not found in {DATA_DIR}")
+    if not (data_dir / dataset_name).exists():
+        raise ValueError(f"Dataset '{dataset_name}' not found in {data_dir}")
 
     # Construct path to dataset.json
-    dataset_path = DATA_DIR / dataset_name / DATASET_JSON_FILENAME
+    dataset_path = data_dir / dataset_name / DATASET_JSON_FILENAME
 
     if not dataset_path.exists():
         raise FileNotFoundError(f"Dataset file not found: {dataset_path}")
@@ -71,6 +71,7 @@ def load_dataset(dataset_name: str) -> RagDataset | None:
             reviewed_by_human=dataset_info.get("reviewed_by_human", False),
             total_questions=len(questions),
             questions=questions,
+            lang=dataset_info.get("lang", "en"),
         )
 
         return dataset
@@ -174,13 +175,16 @@ def _resolve_document_content(
     # Resolve the complete_content with full document context
     # This ensures pronouns and references are resolved correctly across the entire document
 
-    chunks_no_overlap = BaselineChunker(chunk_size=1000, overlap_size=0, use_page_breaks=False)._chunk_text(
-        doc.complete_content if doc.complete_content else ""
-    )
+    chunks_no_overlap = [
+        text_chunk.content
+        for text_chunk in BaselineChunker(chunk_size=1024, overlap_size=0, use_page_breaks=False)._chunk_text(
+            doc.complete_content
+        )
+    ]
 
     # Build sliding windows that join up to 5 previous chunks (at most)
     prev_n = 5
-    chunks_for_resolution: list[str] = []
+    chunks_for_resolution: list[list[str]] = []
     for i, chunk in enumerate(chunks_no_overlap):
         if not chunk.strip():
             continue
@@ -189,15 +193,20 @@ def _resolve_document_content(
         if context:
             chunks_for_resolution.append([chunk, context])
 
-    resolved_chunks = [
-        reference_resolver.resolve_references(chunk[0], context=chunk[1]) for chunk in chunks_for_resolution
-    ]
+    # Extract texts and contexts for batch processing
+    texts = [chunk[0] for chunk in chunks_for_resolution]
+    contexts = [chunk[1] for chunk in chunks_for_resolution]
+
+    # Resolve all chunks via batch API for efficiency
+    print(f"Resolving {len(texts)} chunks via batch processing...")
+    resolved_chunks = reference_resolver.resolve_references_batch(texts, contexts)
 
     # Reconstruct the document with resolved chunks
     resolved_doc = SourceDocument(
         id=doc.id,
         complete_content="\n".join(resolved_chunks),
-        description="Document content with pronouns and references resolved for better context-independence.",
+        description=doc.description
+        + "\n\nDocument content with pronouns and references resolved for better context-independence.",
         labels=doc.labels + ["reference_resolved"],
         pages_content=None,  # Clear pages_content to avoid confusion, as page boundaries may not be preserved after resolution
     )
@@ -232,10 +241,10 @@ def _load_cache(
 
 def load_documents_from_dataset(
     dataset_name: str,
-    refresh_cache: bool,
     reference_resolver: "ReferenceResolver | None",
     proposition_extractor: "PropositionExtractor | None",
-    use_legacy_pdf_parser: bool,
+    refresh_cache: bool = False,
+    use_legacy_pdf_parser: bool = False,
     verbose: bool = True,
     target_files: set[str] | None = None,
 ) -> list[SourceDocument]:

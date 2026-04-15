@@ -1,16 +1,14 @@
 #!/usr/bin/python3
-
-
+from src.components.augmentation.propositions import PropositionExtractor  # noqa: F401
+from src.components.augmentation.reference_resolver import ReferenceResolver  # noqa: F401
 from src.datasets.datasets import load_documents_from_dataset
-from src.extensions.Propositions import PropositionExtractor  # noqa: F401
-from src.extensions.ReferenceResolver import ReferenceResolver  # noqa: F401
-from src.pipelines.E2graphRAG.E2graph_RAG import E2GraphRAG
+from src.pipelines.e2graph_rag import E2GraphRAG
 
 if __name__ == "__main__":
     print("Initializing E2GraphRAG...")
     USE_PROPOSITION_EXTRACTOR = False
     rag = E2GraphRAG(
-        cache_folder_name="cache_E2graph_RAG_main",
+        cache_folder_name=".cache/cache_E2graph_RAG_main",
         use_hyde_dense=False,
         retrieval_start="local",
         use_legacy_query=False,
