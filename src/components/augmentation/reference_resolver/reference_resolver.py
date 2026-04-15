@@ -94,7 +94,7 @@ class ReferenceResolver:
         """Send messages to Mistral with exponential back-off on rate-limit errors.
 
         Returns the raw response text, or an empty string on failure.
-        
+
         Args:
             messages: List of message dicts with role/content
             apply_rate_limit: If True, apply rate limiting. Set to False when called
@@ -174,7 +174,7 @@ class ReferenceResolver:
 
         Uses dynamic safety buffer that scales with batch size:
         safety_buffer = 500 + (batch_size × 200)
-        
+
         This saves ~1,500 tokens for small batches while remaining safe for large ones.
 
         Args:
@@ -201,14 +201,14 @@ class ReferenceResolver:
         # Calculate max batch size
         max_batch = max(1, available_tokens // avg_chunk_tokens)
         max_batch = min(max_batch, len(texts))
-        
+
         # Recalculate with dynamic safety buffer if not provided
         if safety_buffer is None:
             dynamic_buffer = 500 + (max_batch * 200)
             available_tokens = context_window - dynamic_buffer
             max_batch = max(1, available_tokens // avg_chunk_tokens)
             max_batch = min(max_batch, len(texts))
-        
+
         return max_batch
 
     def _parse_batch_response(self, response: str, expected_count: int) -> tuple[list[str] | None, list[int]]:
@@ -216,7 +216,7 @@ class ReferenceResolver:
 
         Returns:
             (resolved_chunks, successful_indices) tuple, or (None, []) on complete failure
-            
+
         Handles various LLM output formats:
         - "1. resolved text\n2. resolved text\n..."
         - "[1] resolved text\n[2] resolved text\n..."
@@ -257,7 +257,7 @@ class ReferenceResolver:
             resolved.append(text.strip())
 
         success_rate = len(resolved) / expected_count
-        
+
         if success_rate >= 0.80:
             # >80%: Return complete list, filling missing chunks with None (caller will use originals)
             full_result = [None] * expected_count
@@ -360,12 +360,12 @@ class ReferenceResolver:
         contexts: list[str | None] | None = None,
         batch_size: int = 5,
         use_parallel: bool = True,
-        max_workers: int = 5,
+        max_workers: int = 64,
     ) -> list[str]:
         """Resolve pronouns and references in multiple chunks efficiently via batching.
 
         Processes multiple chunks in batches via LLM calls with per-batch rate limiting
-        to enable true concurrent execution. Batching alone provides significant quality 
+        to enable true concurrent execution. Batching alone provides significant quality
         benefits (better context understanding). Parallelism now works correctly by applying
         rate limiting outside the ThreadPoolExecutor.
 
@@ -440,11 +440,11 @@ class ReferenceResolver:
 
     def _process_batch_single(self, batch_texts: list[str], batch_contexts: list[str | None]) -> tuple[list[str], bool]:
         """Process a single batch and return (resolved_texts, success).
-        
+
         Enhancement 3: Selective per-item retry on parse failure
         - On full batch failure: retry failed items in smaller batches (2-3 items)
         - On partial batch failure: retry only failed items
-        
+
         Enhancement 7: Graceful degradation on LLM errors
         - On LLM error after retries: return original texts (not empty)
         """
@@ -454,7 +454,7 @@ class ReferenceResolver:
 
             if response:
                 resolved_batch, success_indices = self._parse_batch_response(response, len(batch_texts))
-                
+
                 if resolved_batch is None:
                     # Complete parse failure: retry failed items in smaller batches
                     return self._retry_failed_items(batch_texts, batch_contexts, [])
@@ -479,10 +479,11 @@ class ReferenceResolver:
             # Enhancement 7: Graceful degradation on error
             return (batch_texts, False)  # Return originals, not empty
 
-    def _retry_failed_items(self, batch_texts: list[str], batch_contexts: list[str | None], 
-                           success_results: list[str]) -> tuple[list[str], bool]:
+    def _retry_failed_items(
+        self, batch_texts: list[str], batch_contexts: list[str | None], success_results: list[str]
+    ) -> tuple[list[str], bool]:
         """Retry failed items in smaller batches (2-3 items at a time).
-        
+
         Enhancement 3: Reduces cascading failures by retrying in smaller batches
         instead of sequential 1×1 resolution.
         """
@@ -493,42 +494,45 @@ class ReferenceResolver:
                 resolved = self.resolve_references(text, context)
                 result.append(resolved)
             return (result, False)
-        
+
         # Split into 2-3 item batches for retry
         retry_batch_size = max(2, len(batch_texts) // 3)
         result = []
-        
+
         for retry_start in range(0, len(batch_texts), retry_batch_size):
             retry_end = min(retry_start + retry_batch_size, len(batch_texts))
             retry_texts = batch_texts[retry_start:retry_end]
             retry_contexts = batch_contexts[retry_start:retry_end]
-            
+
             retry_result, _ = self._process_batch_single(retry_texts, retry_contexts)
             result.extend(retry_result)
-        
+
         return (result, False)
 
     def _retry_failed_items_with_successes(
-        self, batch_texts: list[str], batch_contexts: list[str | None],
-        success_indices: list[int], resolved_successes: list[str], 
-        failed_indices: list[int]
+        self,
+        batch_texts: list[str],
+        batch_contexts: list[str | None],
+        success_indices: list[int],
+        resolved_successes: list[str],
+        failed_indices: list[int],
     ) -> tuple[list[str], bool]:
         """Retry only failed items while preserving successful ones.
-        
+
         Enhancement 3: Selective retry - only re-process failed items.
         """
         # Start with full original batch
         result = [None] * len(batch_texts)
-        
+
         # Fill in successes
         for idx, resolved in zip(success_indices, resolved_successes):
             if idx < len(result):
                 result[idx] = resolved
-        
+
         # Retry failed items in smaller batches
         retry_texts = [batch_texts[i] for i in failed_indices]
         retry_contexts = [batch_contexts[i] for i in failed_indices]
-        
+
         if len(retry_texts) <= 2:
             # Small batch: retry with single LLM call
             retry_result, _ = self._process_batch_single(retry_texts, retry_contexts)
@@ -542,16 +546,16 @@ class ReferenceResolver:
                 sub_contexts = retry_contexts[retry_start:retry_end]
                 sub_result, _ = self._process_batch_single(sub_texts, sub_contexts)
                 retry_result.extend(sub_result)
-        
+
         # Fill in retry results
         for idx, resolved in zip(failed_indices, retry_result):
             result[idx] = resolved
-        
+
         # Fill any remaining None with originals (graceful degradation)
         for i in range(len(result)):
             if result[i] is None:
                 result[i] = batch_texts[i]
-        
+
         return (result, False)
 
     def _process_batches_sequential(self, batches: list) -> list[str]:
@@ -603,7 +607,7 @@ class ReferenceResolver:
                 else:
                     # Apply rate limit BEFORE submitting (not inside)
                     self.rate_limiter.wait_if_needed()
-                    
+
                     # Submit batch for concurrent processing
                     future = executor.submit(self._process_batch_single, batch_texts, batch_contexts)
                     future_to_batch[future] = (batch_start, batch_texts, batch_contexts)

@@ -86,7 +86,7 @@ class PropositionExtractor:
 
         Shared by both the generic and entity-aware extraction paths.
         Returns the raw response text, or an empty string on failure.
-        
+
         Args:
             messages: List of message dicts with role/content
             apply_rate_limit: If True, apply rate limiting. Set to False when called
@@ -146,7 +146,7 @@ class PropositionExtractor:
 
         Uses dynamic safety buffer that scales with batch size:
         safety_buffer = 500 + (batch_size × 200)
-        
+
         This saves ~1,500 tokens for small batches while remaining safe for large ones.
 
         Args:
@@ -169,14 +169,14 @@ class PropositionExtractor:
         # Calculate max batch size
         max_batch = max(1, available_tokens // avg_chunk_tokens)
         max_batch = min(max_batch, len(texts))
-        
+
         # Recalculate with dynamic safety buffer if not provided
         if safety_buffer is None:
             dynamic_buffer = 500 + (max_batch * 200)
             available_tokens = context_window - dynamic_buffer
             max_batch = max(1, available_tokens // avg_chunk_tokens)
             max_batch = min(max_batch, len(texts))
-        
+
         return max_batch
 
     def _build_batch_prompt(self, texts: list[str]) -> str:
@@ -340,12 +340,12 @@ class PropositionExtractor:
         chunks: list[Chunk],
         batch_size: int = 5,
         use_parallel: bool = True,
-        max_workers: int = 5,
+        max_workers: int = 64,
     ) -> list[list[Chunk]]:
         """Decompose chunks into propositions efficiently via batching.
 
         Processes multiple chunks in single LLM calls with per-batch rate limiting
-        to enable true concurrent execution. Batching alone provides significant 
+        to enable true concurrent execution. Batching alone provides significant
         quality benefits through better context understanding.
 
         With parallelism enabled (use_parallel=True):
@@ -408,13 +408,11 @@ class PropositionExtractor:
 
         return result_all
 
-    def _process_proposition_batch_single(
-        self, batch_chunks: list[Chunk]
-    ) -> tuple[list[list[str]] | None, list[int]]:
+    def _process_proposition_batch_single(self, batch_chunks: list[Chunk]) -> tuple[list[list[str]] | None, list[int]]:
         """Process a single batch and return (proposition_lists, success_indices).
-        
+
         Enhancement 3: Selective per-item retry on parse failure
-        - On full batch failure: retry failed items individually 
+        - On full batch failure: retry failed items individually
         - On partial batch failure: retry only failed items
 
         Enhancement 7: Graceful degradation on LLM errors
@@ -429,7 +427,7 @@ class PropositionExtractor:
                 parsed_batch, success_indices = self._parse_batch_propositions_response_enhanced(
                     response, len(batch_chunks)
                 )
-                
+
                 if parsed_batch is not None:
                     # At least partial success
                     return (parsed_batch, success_indices)
@@ -447,7 +445,7 @@ class PropositionExtractor:
         self, response: str, expected_count: int
     ) -> tuple[list[list[str]] | None, list[int]]:
         """Parse batch response with support for partial success.
-        
+
         Returns:
             (list of proposition lists or None, list of successful chunk indices)
             On >80% success: returns full list (with empty lists for missing chunks)
@@ -477,7 +475,7 @@ class PropositionExtractor:
             parsed_indices.append(chunk_num)
 
         success_rate = len(parsed_results) / expected_count
-        
+
         if success_rate >= 0.80:
             # >80%: Return complete list, filling missing chunks with empty lists
             full_result = [[] for _ in range(expected_count)]
@@ -492,9 +490,7 @@ class PropositionExtractor:
             # <60%: Complete failure
             return (None, [])
 
-    def _process_proposition_batches_sequential(
-        self, batches: list, result_all: list
-    ) -> None:
+    def _process_proposition_batches_sequential(self, batches: list, result_all: list) -> None:
         """Process batches sequentially."""
         for batch_chunks, batch_start, batch_end in batches:
             parsed_batch, success_indices = self._process_proposition_batch_single(batch_chunks)
@@ -521,9 +517,7 @@ class PropositionExtractor:
                 for i, chunk in enumerate(batch_chunks):
                     result_all[batch_start + i] = [chunk]
 
-    def _process_proposition_batches_parallel(
-        self, batches: list, result_all: list, max_workers: int
-    ) -> None:
+    def _process_proposition_batches_parallel(self, batches: list, result_all: list, max_workers: int) -> None:
         """Process batches in parallel using ThreadPoolExecutor with external rate limiting.
 
         KEY FIX: Rate limiting is now applied OUTSIDE the executor, not inside.
@@ -537,7 +531,7 @@ class PropositionExtractor:
             for batch_chunks, batch_start, batch_end in batches:
                 # Apply rate limit BEFORE submitting (not inside)
                 self.rate_limiter.wait_if_needed()
-                
+
                 # Submit batch for concurrent processing
                 future = executor.submit(self._process_proposition_batch_single, batch_chunks)
                 future_to_batch[future] = (batch_chunks, batch_start, batch_end)
@@ -549,9 +543,7 @@ class PropositionExtractor:
                     parsed_batch, success_indices = future.result()
 
                     if parsed_batch:
-                        for i, (chunk, proposition_texts) in enumerate(
-                            zip(batch_chunks, parsed_batch)
-                        ):
+                        for i, (chunk, proposition_texts) in enumerate(zip(batch_chunks, parsed_batch)):
                             if proposition_texts:
                                 base_metadata = {
                                     **chunk.metadata,

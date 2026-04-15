@@ -37,11 +37,13 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from time import sleep, time
+from time import sleep
 
 import requests
 from dotenv import load_dotenv
 from mistralai.client import Mistral
+
+from src.utils.inference import RateLimiter
 
 # ---------------------------------------------------------------------------
 # Chat response dataclasses
@@ -244,21 +246,27 @@ class LLMPipelineWrapper:
     :meth:`send_request` for the raw content string.
     """
 
-    last_query_time = time()
-
-    def __init__(self, client: LLMClient, model: str):
+    def __init__(
+        self,
+        client: LLMClient,
+        model: str,
+        rate_limiter: RateLimiter | None = None,
+    ):
         self.client = client
         self.model = model
+        self.rate_limiter = rate_limiter or self._create_rate_limiter()
+
+    @staticmethod
+    def _create_rate_limiter() -> RateLimiter:
+        max_calls_per_second = 0.5
+        return RateLimiter(max_calls_per_second=max_calls_per_second)
 
     def __call__(self, prompt: str):
         content = self.send_request(prompt)
         return [{"generated_text": f"{prompt}{content}"}]
 
     def send_request(self, prompt: str, retries_left: int = 10) -> str:
-        time_since_last = time() - self.last_query_time
-        if time_since_last < 0.3:
-            sleep(0.3 - time_since_last)
-        self.last_query_time = time()
+        self.rate_limiter.wait_if_needed()
         try:
             response = self.client.chat.complete(
                 model=self.model,

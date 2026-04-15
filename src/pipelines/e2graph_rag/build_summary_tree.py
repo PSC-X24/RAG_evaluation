@@ -69,7 +69,7 @@ from src.pipelines.e2graph_rag.prompt_dict import Prompts
 from src.utils.inference import RateLimiter
 
 # Thread-safe rate limiter for LLM calls
-# 0.5 calls/sec = 2 second minimum interval between consecutive LLM calls
+# 0.5 calls/sec = ~2.0 second minimum interval between consecutive LLM calls
 _rate_limiter = RateLimiter(max_calls_per_second=0.5)
 
 
@@ -289,43 +289,73 @@ def build_tree(
     leaf_ids = [f"leaf_{i}" for i in range(len(text_chunks))]
     leaf_clusters = _cluster_ids(strategy, leaf_ids, merge_num, cache)
     print("First level clustering done. Number of clusters formed:", len(leaf_clusters))
-    for i, cluster_ids in enumerate(leaf_clusters):
-        if i % 5 == 0:
-            print(f"Summarizing cluster {i + 1}/{len(leaf_clusters)} of leaf nodes: {cluster_ids}")
+    leaf_summaries: list[str] = ["" for _ in leaf_clusters]
+
+    def _summarize_leaf_cluster(cluster_ids: list[str]) -> str:
         merged_chunks = sequential_merge(
             _merge_texts(cache, cluster_ids), tokenizer, overlap if strategy == "document" else 0
         )
-        summary = summarize_leaf(merged_chunks, llm)
-        cache[f"summary_0_{summary_id_count}"] = {
+        return summarize_leaf(merged_chunks, llm)
+
+    completed_leaf = 0
+    leaf_workers = min(64, len(leaf_clusters))
+    with ThreadPoolExecutor(max_workers=leaf_workers) as executor:
+        futures_to_idx = {
+            executor.submit(_summarize_leaf_cluster, cluster_ids): idx for idx, cluster_ids in enumerate(leaf_clusters)
+        }
+        for future in as_completed(futures_to_idx):
+            idx = futures_to_idx[future]
+            leaf_summaries[idx] = future.result()
+            completed_leaf += 1
+            if completed_leaf % 5 == 0 or completed_leaf == len(leaf_clusters):
+                print(f"Summarized leaf cluster {completed_leaf}/{len(leaf_clusters)}")
+
+    for i, (cluster_ids, summary) in enumerate(zip(leaf_clusters, leaf_summaries)):
+        cache[f"summary_0_{i}"] = {
             "text": summary,
             "children": cluster_ids,
             "parent": [],
         }
-        summary_id_count += 1
         for leaf_id in cluster_ids:
-            cache[leaf_id]["parent"] = f"summary_{summary_id_count}"
+            cache[leaf_id]["parent"] = f"summary_0_{i}"
+
+    summary_id_count = len(leaf_clusters)
 
     to_summarize = [f"summary_0_{i}" for i in range(summary_id_count)]
     level = 1
     # do summarize for the rest levels.
     while len(to_summarize) > 1.2 * merge_num:
-        new_summary_id_count = 0
         summary_clusters = _cluster_ids(strategy, to_summarize, merge_num, cache)
-        for i, cluster_ids in enumerate(summary_clusters):
-            print("Summarizing summaries at level", level, "cluster", i + 1, "/", len(summary_clusters))
-            # for summary, there is no overlap.
+        level_summaries: list[str] = ["" for _ in summary_clusters]
+
+        def _summarize_summary_cluster(cluster_ids: list[str]) -> str:
             merged_chunks = sequential_merge(_merge_texts(cache, cluster_ids), tokenizer, 0)
-            # for summary, using different prompt.
-            summary = summarize_summary(merged_chunks, llm)
-            # key format: summary_{level}_{i}
-            cache[f"summary_{level}_{new_summary_id_count}"] = {
+            return summarize_summary(merged_chunks, llm)
+
+        completed_level = 0
+        level_workers = min(64, len(summary_clusters))
+        with ThreadPoolExecutor(max_workers=level_workers) as executor:
+            futures_to_idx = {
+                executor.submit(_summarize_summary_cluster, cluster_ids): idx
+                for idx, cluster_ids in enumerate(summary_clusters)
+            }
+            for future in as_completed(futures_to_idx):
+                idx = futures_to_idx[future]
+                level_summaries[idx] = future.result()
+                completed_level += 1
+                if completed_level % 5 == 0 or completed_level == len(summary_clusters):
+                    print(f"Summarized level {level} cluster {completed_level}/{len(summary_clusters)}")
+
+        for i, (cluster_ids, summary) in enumerate(zip(summary_clusters, level_summaries)):
+            cache[f"summary_{level}_{i}"] = {
                 "text": summary,
                 "children": cluster_ids,
                 "parent": [],
             }
-            new_summary_id_count += 1
             for child_id in cluster_ids:
-                cache[child_id]["parent"] = f"summary_{level}_{new_summary_id_count}"
+                cache[child_id]["parent"] = f"summary_{level}_{i}"
+
+        new_summary_id_count = len(summary_clusters)
         # update the to_summarize list.
         to_summarize = [f"summary_{level}_{i}" for i in range(new_summary_id_count)]
         level += 1
