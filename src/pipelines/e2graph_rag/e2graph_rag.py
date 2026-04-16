@@ -204,9 +204,11 @@ class E2GraphRAGConfig:
 
             if settings["use_reworked_occurrence_scoring"] and settings["retrieval_start"] == "dense":
                 print("Skipped a config with strategy=='dense' and use_reworked_occurrence_scoring==True.")
+                continue
 
             if settings["use_bm25_support_path_retrieval"] and settings["retrieval_start"] != "path":
                 print("Skipped a config with use_bm25_support_path_retrieval==True and retrieval_start!='path'.")
+                continue
 
             resolved_configs.append(
                 E2GraphRAGConfig(
