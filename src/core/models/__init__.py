@@ -17,6 +17,7 @@ from .document import (
     TableChunk,
     TextChunk,
 )
+from .inference import ChatResponse, Choice, EmbeddingItem, EmbeddingResponse, Message
 from .question_answer import RagAnswer, RagQuestion
 from .scores import Scores, ValidationScores
 
@@ -37,4 +38,9 @@ __all__ = [
     ImageChunk,
     TableChunk,
     RateLimiter,
+    Message,
+    Choice,
+    ChatResponse,
+    EmbeddingItem,
+    EmbeddingResponse,
 ]
