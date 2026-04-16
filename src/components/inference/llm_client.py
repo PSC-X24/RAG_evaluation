@@ -90,7 +90,7 @@ class _ChatNamespace:
     @staticmethod
     def _create_rate_limiter() -> RateLimiter:
         max_calls_env = os.getenv("LLM_CLIENT_MAX_CALLS_PER_SECOND")
-        max_calls_per_second = float(max_calls_env) if max_calls_env else 1
+        max_calls_per_second = float(max_calls_env) if max_calls_env else 0.9
         return RateLimiter(max_calls_per_second=max_calls_per_second)
 
     def complete(self, *, model: str, messages: list[dict], **kwargs):
@@ -104,7 +104,7 @@ class _ChatNamespace:
                     return self._azure_complete(messages=messages, **kwargs)
                 except Exception as exc:
                     last_exc = exc
-                    sleep(0.7 * attempt)
+                    sleep(0.5)
                     continue
 
             raise RuntimeError(f"Azure chat completion failed after {attempt} attempts: {last_exc}") from last_exc

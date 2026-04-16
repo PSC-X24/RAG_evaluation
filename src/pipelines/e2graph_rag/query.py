@@ -78,8 +78,7 @@ Methods (input -> output):
 
     format_res(res: dict[str, list[str]]) -> list[Chunk]
         Converts the internal dict representation into a list of Chunk
-        objects (content + metadata).  Calls detect_contiguous_chunks and
-        get_contiguous_chunks internally.
+        objects (content + metadata), emitting one Chunk per retrieved id.
 
     -- Filtering / ranking --
 
@@ -680,13 +679,12 @@ class Retriever:
     def format_res(self, res: dict[str, list[str]], query_method_used: str) -> list[Chunk]:
         res_str = []
         for key, chunks in res.items():
-            chunks = self.detect_contiguous_chunks(chunks)
-            for chunk_list in chunks:
-                str_of_list = self.get_contiguous_chunks(chunk_list)
+            for chunk_id in chunks:
+                str_of_list = self.cache_tree[chunk_id]["text"]
                 res_str.append(
                     Chunk(
                         content=str_of_list,
-                        metadata={"entity_key": key, "leaf_ids": chunk_list, "query_method_used": query_method_used},
+                        metadata={"entity_key": key, "leaf_ids": [chunk_id], "query_method_used": query_method_used},
                     )
                 )
         return res_str

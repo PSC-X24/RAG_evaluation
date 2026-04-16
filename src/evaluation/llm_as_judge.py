@@ -95,6 +95,7 @@ def _parse_yes_no_list(text: str, expected_count: int) -> list[float] | None:
         scores.append(score)
 
     if expected_count != len(scores):
+        print(f"WARNING: Expected {expected_count} chunks to grade but found {len(scores)}. Returning None.")
         return None
     return scores
 
@@ -203,7 +204,8 @@ def per_chunk_hit_score(
     query: str,
     answer: str,
     chunks: list[str],
-    llm: LLMClient | None = None,
+    llm: LLMClient | None,
+    top_k: int,
     *,
     use_llm: bool = False,
     model: str = "mistral-medium",
@@ -249,7 +251,9 @@ def per_chunk_hit_score(
     scores = _parse_yes_no_list(str(raw), expected_count=len(chunks))
     if scores is None:
         return 0.0
-    return sum(scores) / len(scores)
+    if len(scores) != top_k:
+        print(f"JUDGE WARNING: Received {len(scores)} scores but expected top_k:{top_k}.")
+    return sum(scores) / top_k if scores else 0.0
 
 
 def binary_score_batch(
@@ -383,6 +387,7 @@ def per_chunk_hit_score_batch(
     answers: list[str],
     chunks_list: list[list[str]],
     llm: LLMClient,
+    top_k: int,
     *,
     batch_size: int = 16,
     model: str = "mistral-medium",
@@ -441,6 +446,7 @@ def per_chunk_hit_score_batch(
                     use_llm=True,
                     model=model,
                     prompt_path=prompt_path,
+                    top_k=top_k,
                 )
                 return score
             except Exception as e:

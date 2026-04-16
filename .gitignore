@@ -27,3 +27,4 @@ benchmarks/
 /notebooks/answer_chunks
 notebooks/grid_search.log
 notebooks/answer_grades/vidore_v3_hr_answer_grades.json
+/notebooks/answer_grades
