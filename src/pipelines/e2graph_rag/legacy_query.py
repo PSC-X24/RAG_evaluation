@@ -550,7 +550,7 @@ class Retriever:
         return filtered_res
 
     def query(self, query, **kwargs):
-        debug = kwargs.get("debug", True)
+        debug = False  # on est en prod
         top_k = kwargs.get("max_chunk_setting", 25)
         retrieval_start = kwargs.get("retrieval_start", self.retrieval_start).lower()
         assert retrieval_start == "local", (
@@ -644,7 +644,6 @@ class Retriever:
         # if the chunk count is not 0, return the result.
         if chunk_count != 0:
             # format the result.
-            print(f"BOTTOM2TOP: final chunk_count {chunk_count}")
             res_str: list[Chunk] = self.format_res(local_res, query_method_used="Local Retrieval")
 
             result = {"chunks": res_str}

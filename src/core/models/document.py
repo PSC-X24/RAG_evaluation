@@ -48,6 +48,16 @@ class Chunk:
             return [f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_span)]
         return [f"{self.document_id}.0"]  # page 0 by default, representing the whole document
 
+    def to_dict(self) -> dict:
+        """Convert the chunk to a dictionary format."""
+        return {
+            "content": self.content,
+            "metadata": self.metadata,
+            "document_id": self.document_id,
+            "document_title": self.document_title,
+            "page_span": self.page_span,
+        }
+
 
 @dataclass
 class TextChunk(Chunk):
