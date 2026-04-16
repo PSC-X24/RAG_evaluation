@@ -2,7 +2,7 @@ from rich.columns import Columns
 from rich.console import Console, Group
 from rich.panel import Panel
 
-from src.datasets.datasets import load_dataset
+from src.datasets.datasets_loader import load_dataset
 from src.pipelines.dense_rag import DenseRAG
 
 console = Console()
@@ -29,7 +29,7 @@ def test_mistral_rag():
 
         try:
             # Load documents first to check what's being indexed
-            from src.datasets.datasets import load_documents_from_dataset
+            from src.datasets.datasets_loader import load_documents_from_dataset
 
             documents = load_documents_from_dataset(dataset_name, verbose=False)
             console.print(

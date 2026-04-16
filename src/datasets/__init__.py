@@ -1,6 +1,6 @@
 """Dataset loading and dataset-specific wrappers."""
 
-from .datasets import load_dataset, load_documents_from_dataset
+from .datasets_loader import load_dataset, load_documents_from_dataset
 from .laive import FinanceQA, InsuranceQA, LaFontaineQA, LaiveDataset, PaulGrahamQA
 from .vidore_v3 import (
     VidoreV3,

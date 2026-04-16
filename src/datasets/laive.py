@@ -6,7 +6,7 @@ from typing import ClassVar
 from huggingface_hub import snapshot_download
 
 from src.core.models import RagDataset
-from src.datasets.datasets import load_dataset
+from src.datasets.datasets_loader import load_dataset
 
 
 class LaiveDataset(RagDataset):

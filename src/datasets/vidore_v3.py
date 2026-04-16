@@ -13,7 +13,7 @@ from huggingface_hub import hf_hub_download, list_repo_files
 
 from datasets import load_dataset as hf_load_dataset
 from src.core.models import RagDataset
-from src.datasets.datasets import load_dataset
+from src.datasets.datasets_loader import load_dataset
 
 
 class VidoreV3(RagDataset):
