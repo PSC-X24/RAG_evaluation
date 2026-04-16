@@ -25,3 +25,4 @@ benchmarks/
 # Notebooks
 .ipynb_checkpoints
 /notebooks/answer_chunks
+notebooks/grid_search.log

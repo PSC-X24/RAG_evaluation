@@ -202,6 +202,12 @@ class E2GraphRAGConfig:
                 ):
                     raise ValueError("Invalid config: use_legacy_query=True is not compatible with query changes.")
 
+            if settings["use_reworked_occurrence_scoring"] and settings["retrieval_start"] == "dense":
+                print("Skipped a config with strategy=='dense' and use_reworked_occurrence_scoring==True.")
+
+            if settings["use_bm25_support_path_retrieval"] and settings["retrieval_start"] != "path":
+                print("Skipped a config with use_bm25_support_path_retrieval==True and retrieval_start!='path'.")
+
             resolved_configs.append(
                 E2GraphRAGConfig(
                     summary_tree_clustering_strategy=settings["summary_tree_clustering_strategy"],
@@ -268,3 +274,15 @@ class E2GraphRAGConfig:
             previous_config = config
 
         assert n_recycle_needed == len(cache_classes), "Logic error in cache compatibility grouping."
+
+    def to_json(self) -> dict:
+        """Serialize the config to a JSON-compatible dictionary."""
+        return {
+            "summary_tree_clustering_strategy": self.summary_tree_clustering_strategy,
+            "use_hyde_dense": self.use_hyde_dense,
+            "retrieval_start": self.retrieval_start,
+            "use_legacy_query": self.use_legacy_query,
+            "use_bm25_support_path_retrieval": self.use_bm25_support_path_retrieval,
+            "use_reworked_occurrence_scoring": self.use_reworked_occurrence_scoring,
+            "chunk_as_propositions_list": self.chunk_as_propositions_list,
+        }
