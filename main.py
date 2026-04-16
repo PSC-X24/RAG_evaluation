@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 from src.components.augmentation.propositions import PropositionExtractor  # noqa: F401
 from src.components.augmentation.reference_resolver import ReferenceResolver  # noqa: F401
-from src.datasets.datasets_loader_loader import load_documents_from_dataset
+from src.datasets.datasets_loader import load_documents_from_dataset
 from src.pipelines.e2graph_rag import E2GraphRAG
 
 if __name__ == "__main__":
