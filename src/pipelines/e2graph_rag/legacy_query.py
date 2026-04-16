@@ -484,7 +484,6 @@ class Retriever:
                 if id in self.index.get(entity, []):
                     filtered_res.setdefault(entity, []).append(id)
         filtered_res = self.merge_keys(filtered_res)
-        print(f"filtered_res: {filtered_res}")
         return filtered_res
 
     def _check_children(self, chunk_id: str, entities: list[str], visited=None) -> int:
