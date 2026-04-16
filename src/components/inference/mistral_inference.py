@@ -1,4 +1,8 @@
-"""Inference module using Mistral chat completion."""
+"""Inference module using Mistral chat completion.
+
+Adapted from the legacy logic in `mistralRAG.old.py` where a prompt is
+constructed from retrieved chunks and sent to the Mistral API.
+"""
 
 from __future__ import annotations
 

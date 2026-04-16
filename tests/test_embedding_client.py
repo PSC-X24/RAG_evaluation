@@ -1,4 +1,20 @@
-"""Tests for embedding providers and factory wiring."""
+"""Tests for the centralized embedding client (Azure Cohere first, local fallback).
+
+Structure
+---------
+Unit tests (no API calls — everything is mocked)
+    - TestEmbeddingClientRouting : Azure-first / local-fallback / error logic
+    - TestAzureHttpEmbed         : correct URL, headers, payload, input_type
+    - TestLocalFallback          : SentenceTransformer lazy loading and delegation
+    - TestInputTypeDefaults      : embed → search_query, embed_batch → search_document
+    - TestGetEmbedderFactory     : env-var combinations
+    - TestConsumerCompatibility  : MistralIndexerRetriever + _EmbeddingsNamespace use new client
+    - TestEmbeddingsNamespaceRouting : _EmbeddingsNamespace in llm_client.py routes correctly
+
+Integration tests (real API calls, skipped when credentials are absent)
+    - test_integration_azure_cohere_embed : real Azure Cohere embed call
+    - test_integration_local_fallback     : real SentenceTransformer fallback
+"""
 
 from __future__ import annotations
 
@@ -18,10 +34,9 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv()
 
 from src.components.embedding.embedding_client import (  # noqa: E402
-    AzureCohereEmbedding,
+    CohereEmbeddingClient,
     EmbeddingClient,
     LocalEmbeddingClient,
-    LocalGemmaEmbedding,
     get_embedder,
 )
 
@@ -53,7 +68,7 @@ class TestEmbeddingClientRouting:
             azure_model="embed-4.0",
         )
         azure_result = [[0.1, 0.2, 0.3]]
-        with patch.object(AzureCohereEmbedding, "embed_batch", return_value=azure_result) as az_mock:
+        with patch.object(CohereEmbeddingClient, "_azure_embed", return_value=azure_result) as az_mock:
             with patch.object(LocalEmbeddingClient, "_local_embed") as local_mock:
                 result = emb.embed_batch(["hello"])
 
@@ -67,7 +82,7 @@ class TestEmbeddingClientRouting:
             azure_api_key="key",
         )
         local_result = [[0.4, 0.5, 0.6]]
-        with patch.object(AzureCohereEmbedding, "embed_batch", side_effect=ConnectionError("timeout")):
+        with patch.object(CohereEmbeddingClient, "_azure_embed", side_effect=ConnectionError("timeout")):
             with patch.object(LocalEmbeddingClient, "_local_embed", return_value=local_result) as local_mock:
                 result = emb.embed_batch(["hello"])
 
@@ -77,7 +92,7 @@ class TestEmbeddingClientRouting:
     def test_no_azure_goes_directly_to_local(self):
         emb = self._make_embedder()  # no azure config
         local_result = [[0.7, 0.8]]
-        with patch.object(AzureCohereEmbedding, "embed_batch") as az_mock:
+        with patch.object(CohereEmbeddingClient, "_azure_embed") as az_mock:
             with patch.object(LocalEmbeddingClient, "_local_embed", return_value=local_result):
                 result = emb.embed_batch(["hello"])
 
@@ -90,8 +105,13 @@ class TestEmbeddingClientRouting:
 
     def test_batching(self):
         emb = self._make_embedder()
-        local_result = [[0.1, 0.2], [0.3, 0.4]]
-        with patch.object(LocalEmbeddingClient, "_local_embed", return_value=local_result):
+        local_result_1 = [[0.1, 0.2]]
+        local_result_2 = [[0.3, 0.4]]
+        with patch.object(
+            LocalEmbeddingClient,
+            "_local_embed",
+            side_effect=[local_result_1, local_result_2],
+        ):
             result = emb.embed_batch(["a", "b"], batch_size=1)
 
         assert result == [[0.1, 0.2], [0.3, 0.4]]
@@ -149,9 +169,9 @@ class TestAzureHttpEmbed:
             azure_api_key="key123",
         )
         with patch(
-            "src.components.embedding.azure_embedding_client.requests.post", return_value=self._mock_post_success()
+            "src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
-            emb._providers[0]._azure_embed(["hello"], "search_document")
+            emb._azure_embed(["hello"], "search_document")
 
         url = mock_post.call_args[0][0]
         assert url == "https://my-endpoint.azure.com/v1/embeddings"
@@ -162,9 +182,9 @@ class TestAzureHttpEmbed:
             azure_api_key="secret-key",
         )
         with patch(
-            "src.components.embedding.azure_embedding_client.requests.post", return_value=self._mock_post_success()
+            "src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
-            emb._providers[0]._azure_embed(["x"], "search_query")
+            emb._azure_embed(["x"], "search_query")
 
         headers = mock_post.call_args[1]["headers"]
         assert headers["Authorization"] == "Bearer secret-key"
@@ -177,9 +197,9 @@ class TestAzureHttpEmbed:
             azure_model="embed-4.0",
         )
         with patch(
-            "src.components.embedding.azure_embedding_client.requests.post", return_value=self._mock_post_success()
+            "src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
-            emb._providers[0]._azure_embed(["x"], "search_document")
+            emb._azure_embed(["x"], "search_document")
 
         payload = mock_post.call_args[1]["json"]
         assert payload["model"] == "embed-4.0"
@@ -190,9 +210,9 @@ class TestAzureHttpEmbed:
             azure_api_key="k",
         )
         with patch(
-            "src.components.embedding.azure_embedding_client.requests.post", return_value=self._mock_post_success()
+            "src.components.embedding.embedding_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
-            emb._providers[0]._azure_embed(["text"], "search_query")
+            emb._azure_embed(["text"], "search_query")
 
         payload = mock_post.call_args[1]["json"]
         assert payload["input_type"] == "query"
@@ -203,8 +223,8 @@ class TestAzureHttpEmbed:
             azure_api_key="k",
         )
         mock_resp = self._mock_post_success([[0.1, 0.2], [0.3, 0.4]])
-        with patch("src.components.embedding.azure_embedding_client.requests.post", return_value=mock_resp):
-            result = emb._providers[0]._azure_embed(["a", "b"], "search_document")
+        with patch("src.components.embedding.embedding_client.requests.post", return_value=mock_resp):
+            result = emb._azure_embed(["a", "b"], "search_document")
 
         assert len(result) == 2
         assert result[0] == [0.1, 0.2]
@@ -224,8 +244,8 @@ class TestAzureHttpEmbed:
             ]
         }
         mock_resp.raise_for_status = MagicMock()
-        with patch("src.components.embedding.azure_embedding_client.requests.post", return_value=mock_resp):
-            result = emb._providers[0]._azure_embed(["first", "second"], "search_document")
+        with patch("src.components.embedding.embedding_client.requests.post", return_value=mock_resp):
+            result = emb._azure_embed(["first", "second"], "search_document")
 
         assert result[0] == [0.1]
         assert result[1] == [0.9]
@@ -239,9 +259,9 @@ class TestAzureHttpEmbed:
         )
         mock_resp = MagicMock()
         mock_resp.raise_for_status.side_effect = req.exceptions.HTTPError("429")
-        with patch("src.components.embedding.azure_embedding_client.requests.post", return_value=mock_resp):
+        with patch("src.components.embedding.embedding_client.requests.post", return_value=mock_resp):
             with pytest.raises(req.exceptions.HTTPError):
-                emb._providers[0]._azure_embed(["x"], "search_document")
+                emb._azure_embed(["x"], "search_document")
 
 
 # ---------------------------------------------------------------------------
@@ -251,12 +271,12 @@ class TestAzureHttpEmbed:
 
 class TestLocalFallback:
     def test_lazy_loads_model(self):
-        emb = LocalEmbeddingClient(model_name="sentence-transformers/all-MiniLM-L6-v2")
+        emb = EmbeddingClient(fallback_model_name="sentence-transformers/all-MiniLM-L6-v2")
         assert emb._fallback_model is None
 
         mock_model = MagicMock()
         mock_model.encode.return_value = np.array([[0.1, 0.2]])
-        with patch("src.components.embedding.embedding_client.SentenceTransformer", return_value=mock_model) as st_cls:
+        with patch("sentence_transformers.SentenceTransformer", return_value=mock_model) as st_cls:
             result = emb._local_embed(["hello"])
 
         st_cls.assert_called_once_with("sentence-transformers/all-MiniLM-L6-v2")
@@ -266,10 +286,10 @@ class TestLocalFallback:
     def test_reuses_model(self):
         mock_model = MagicMock()
         mock_model.encode.return_value = np.array([[0.5]])
-        emb = LocalEmbeddingClient()
+        emb = EmbeddingClient()
         emb._fallback_model = mock_model
 
-        with patch("src.components.embedding.embedding_client.SentenceTransformer") as st_cls:
+        with patch("sentence_transformers.SentenceTransformer") as st_cls:
             emb._local_embed(["test"])
 
         st_cls.assert_not_called()
@@ -287,20 +307,20 @@ class TestInputTypeDefaults:
             azure_endpoint="https://ep.com",
             azure_api_key="k",
         )
-        with patch.object(AzureCohereEmbedding, "embed_batch", return_value=[[0.1]]) as az_mock:
+        with patch.object(CohereEmbeddingClient, "_azure_embed", return_value=[[0.1]]) as az_mock:
             emb.embed("query text")
 
-        az_mock.assert_called_once_with(["query text"], batch_size=1, input_type="search_query")
+        az_mock.assert_called_once_with(["query text"], "search_query")
 
     def test_embed_batch_defaults_to_search_document(self):
         emb = EmbeddingClient(
             azure_endpoint="https://ep.com",
             azure_api_key="k",
         )
-        with patch.object(AzureCohereEmbedding, "embed_batch", return_value=[[0.1]]) as az_mock:
+        with patch.object(CohereEmbeddingClient, "_azure_embed", return_value=[[0.1]]) as az_mock:
             emb.embed_batch(["doc text"])
 
-        az_mock.assert_called_once_with(["doc text"], batch_size=32, input_type="search_document")
+        az_mock.assert_called_once_with(["doc text"], "search_document")
 
     def test_encode_string_defaults_to_search_query(self):
         emb = EmbeddingClient(
@@ -339,9 +359,8 @@ class TestInputTypeDefaults:
 
 
 class TestGetEmbedderFactory:
-    def test_azure_provider_from_env(self):
+    def test_reads_env_vars(self):
         env = {
-            "EMBEDDING_PROVIDER": "azure",
             "AZURE_COHERE_API_ENDPOINT": "https://cohere.azure.com",
             "COHERE_API_KEY": "cohere-key",
             "AZURE_COHERE_MODEL": "embed-4.0",
@@ -349,16 +368,15 @@ class TestGetEmbedderFactory:
         with patch.dict(os.environ, env, clear=False):
             embedder = get_embedder()
 
-        assert isinstance(embedder, AzureCohereEmbedding)
-        assert embedder._endpoint == "https://cohere.azure.com"
-        assert embedder._api_key == "cohere-key"
-        assert embedder._model == "embed-4.0"
+        assert embedder._azure_endpoint == "https://cohere.azure.com"
+        assert embedder._azure_api_key == "cohere-key"
+        assert embedder._azure_model == "embed-4.0"
+        assert embedder._fallback_model_name == "sentence-transformers/all-MiniLM-L6-v2"
 
-    def test_azure_provider_missing_env_falls_back_to_local_gemma(self):
+    def test_missing_azure_env_gives_none(self):
         with patch.dict(
             os.environ,
             {
-                "EMBEDDING_PROVIDER": "azure",
                 "AZURE_COHERE_API_ENDPOINT": "",
                 "COHERE_API_KEY": "",
                 "AZURE_COHERE_MODEL": "",
@@ -367,19 +385,8 @@ class TestGetEmbedderFactory:
         ):
             embedder = get_embedder()
 
-        assert isinstance(embedder, LocalGemmaEmbedding)
-
-    def test_local_gemma_provider_from_env(self):
-        env = {
-            "EMBEDDING_PROVIDER": "local_gemma",
-            "LOCAL_EMBEDDING_MODEL": "google/embeddinggemma-300M",
-            "HF_API_KEY": "fake-token",
-        }
-        with patch.dict(os.environ, env, clear=False):
-            embedder = get_embedder()
-
-        assert isinstance(embedder, LocalGemmaEmbedding)
-        assert embedder._model_name == "google/embeddinggemma-300M"
+        assert embedder._azure_endpoint in ("", None)
+        assert embedder._azure_api_key in ("", None)
 
 
 # ---------------------------------------------------------------------------
@@ -391,17 +398,14 @@ class TestConsumerCompatibility:
     """Ensure consumers work with the new centralized embedder."""
 
     def test_mistral_indexer_retriever_uses_embedder(self):
-        import importlib
-
         mock_emb = MagicMock(spec=EmbeddingClient)
         mock_emb.embed.return_value = [0.1, 0.2, 0.3]
         mock_emb.embed_batch.return_value = [[0.1, 0.2, 0.3]]
-        dense_ir_module = importlib.import_module("src.pipelines.dense_rag.dense_indexer_retriever")
 
-        with patch.object(dense_ir_module, "get_embedder", return_value=mock_emb):
-            from src.pipelines.dense_rag.dense_indexer_retriever import DenseIndexerRetriever
+        with patch("src.pipelines.dense_rag.dense_indexer_retriever.get_embedder", return_value=mock_emb):
+            from src.pipelines.dense_rag.mistral_indexer_retriever import MistralIndexerRetriever
 
-            ir = DenseIndexerRetriever(top_k=3)
+            ir = MistralIndexerRetriever(top_k=3)
 
         assert ir.embedder is mock_emb
         result = ir.get_text_embedding("query")
@@ -409,7 +413,7 @@ class TestConsumerCompatibility:
         assert result == [0.1, 0.2, 0.3]
 
     def test_embeddings_namespace_routes_through_embedder(self):
-        from src.components.inference.embedding_namespace import _EmbeddingsNamespace
+        from src.components.inference.llm_client import _EmbeddingsNamespace
 
         mock_emb = MagicMock()
         mock_emb.embed_batch.return_value = [[0.1], [0.2]]
@@ -431,8 +435,7 @@ _has_cohere = bool(os.getenv("AZURE_COHERE_API_ENDPOINT") and os.getenv("COHERE_
 @pytest.mark.skipif(not _has_cohere, reason="Azure Cohere credentials not set")
 def test_integration_azure_cohere_embed():
     """Real Azure Cohere embedding call."""
-    with patch.dict(os.environ, {"EMBEDDING_PROVIDER": "azure"}, clear=False):
-        embedder = get_embedder()
+    embedder = get_embedder()
     result = embedder.embed("hello world")
     assert isinstance(result, list)
     assert len(result) > 0
@@ -443,8 +446,7 @@ def test_integration_azure_cohere_embed():
 @pytest.mark.skipif(not _has_cohere, reason="Azure Cohere credentials not set")
 def test_integration_azure_cohere_batch():
     """Real Azure Cohere batch embedding."""
-    with patch.dict(os.environ, {"EMBEDDING_PROVIDER": "azure"}, clear=False):
-        embedder = get_embedder()
+    embedder = get_embedder()
     result = embedder.embed_batch(["hello", "world"])
     assert len(result) == 2
     assert len(result[0]) == len(result[1])
@@ -454,8 +456,7 @@ def test_integration_azure_cohere_batch():
 @pytest.mark.skipif(not _has_cohere, reason="Azure Cohere credentials not set")
 def test_integration_azure_cohere_encode():
     """Real Azure Cohere encode (numpy)."""
-    with patch.dict(os.environ, {"EMBEDDING_PROVIDER": "azure"}, clear=False):
-        embedder = get_embedder()
+    embedder = get_embedder()
     result = embedder.encode(["hello", "world"])
     assert isinstance(result, np.ndarray)
     assert result.ndim == 2

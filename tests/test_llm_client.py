@@ -1,4 +1,20 @@
-"""Tests for centralized LLM providers and factory wiring."""
+"""Tests for the centralized LLM client (Azure-first, Mistral-fallback).
+
+Structure
+---------
+Unit tests (no API calls — everything is mocked)
+    - TestChatResponse          : dataclass shape matches consumer access patterns
+    - TestChatNamespaceRouting  : Azure-first / Mistral-fallback / error logic
+    - TestAzureHttpCall         : correct URL, headers, payload, temperature forwarding
+    - TestEmbeddingsNamespace   : embeddings namespace routes through embedding client
+    - TestGetLlmClientFactory   : env-var combinations and validation
+    - TestConsumerCompatibility : consumer constructors + LLMPipelineWrapper
+
+Integration tests (real API calls, skipped when credentials are absent)
+    - test_integration_azure_chat        : real Azure chat call
+    - test_integration_mistral_fallback  : real Mistral fallback call
+    - test_integration_embeddings        : real embeddings call via embedding client
+"""
 
 from __future__ import annotations
 
@@ -17,11 +33,17 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv()
 
-from src.components.inference import LocalGemma, MistralAzure  # noqa: E402
-from src.components.inference.azure_mistral_client import _ChatNamespace  # noqa: E402
-from src.components.inference.embedding_namespace import _EmbeddingsNamespace  # noqa: E402
-from src.components.inference.llm_client import LLMPipelineWrapper, get_default_llm, get_llm_client  # noqa: E402
-from src.core.models.inference import ChatResponse as _ChatResponse, Choice as _Choice, Message as _Message  # noqa: E402
+from src.components.inference.llm_client import (  # noqa: E402
+    LLMClient,
+    LLMPipelineWrapper,
+    _ChatNamespace,
+    _ChatResponse,
+    _Choice,
+    _EmbeddingsNamespace,
+    _Message,
+    get_default_llm,
+    get_llm_client,
+)
 
 # ---------------------------------------------------------------------------
 # _ChatResponse — dataclass shape tests
@@ -57,7 +79,7 @@ class TestChatResponse:
 
 
 class TestChatNamespaceRouting:
-    """Test current Azure-only chat namespace behavior."""
+    """Test Azure-first / Mistral-fallback routing without real HTTP calls."""
 
     def _make_namespace(
         self,
@@ -68,39 +90,82 @@ class TestChatNamespaceRouting:
     ) -> _ChatNamespace:
         return _ChatNamespace(azure_endpoint, azure_api_key, azure_model, mistral_client)
 
-    def test_azure_success(self):
+    def test_azure_success_skips_mistral(self):
+        mock_mistral = MagicMock()
         ns = self._make_namespace(
             azure_endpoint="https://fake.azure.com",
             azure_api_key="az-key",
             azure_model="model-x",
-            mistral_client=None,
+            mistral_client=mock_mistral,
         )
         azure_resp = _ChatResponse(choices=[_Choice(message=_Message(content="from azure"))])
         with patch.object(ns, "_azure_complete", return_value=azure_resp) as az_mock:
-            result = ns.complete(model="ignored", messages=[{"role": "user", "content": "hi"}])
+            result = ns.complete(model="mistral-medium", messages=[{"role": "user", "content": "hi"}])
 
         az_mock.assert_called_once()
+        mock_mistral.chat.complete.assert_not_called()
         assert result.choices[0].message.content == "from azure"
 
-    def test_azure_failure_raises_runtime_after_retries(self):
+    def test_azure_failure_falls_back_to_mistral(self):
+        mock_mistral = MagicMock()
+        mock_mistral_resp = MagicMock()
+        mock_mistral_resp.choices = [MagicMock()]
+        mock_mistral_resp.choices[0].message.content = "from mistral"
+        mock_mistral.chat.complete.return_value = mock_mistral_resp
+
+        ns = self._make_namespace(
+            azure_endpoint="https://fake.azure.com",
+            azure_api_key="az-key",
+            mistral_client=mock_mistral,
+        )
+        with patch.object(ns, "_azure_complete", side_effect=ConnectionError("timeout")):
+            result = ns.complete(model="mistral-medium", messages=[{"role": "user", "content": "hi"}])
+
+        mock_mistral.chat.complete.assert_called_once()
+        assert result.choices[0].message.content == "from mistral"
+
+    def test_azure_only_no_fallback_raises(self):
         ns = self._make_namespace(
             azure_endpoint="https://fake.azure.com",
             azure_api_key="az-key",
             mistral_client=None,
         )
-        with patch.object(ns, "_azure_complete", side_effect=ConnectionError("timeout")) as az_mock:
-            with pytest.raises(RuntimeError, match="Azure chat completion failed"):
-                ns.complete(model="ignored", messages=[{"role": "user", "content": "hi"}])
-        assert az_mock.call_count == 3
+        with patch.object(ns, "_azure_complete", side_effect=ConnectionError("boom")):
+            with pytest.raises(ConnectionError, match="boom"):
+                ns.complete(model="m", messages=[])
 
-    def test_missing_azure_credentials_raises_runtime(self):
-        ns = self._make_namespace(
-            azure_endpoint=None,
-            azure_api_key=None,
-            mistral_client=None,
+    def test_no_azure_uses_mistral_directly(self):
+        mock_mistral = MagicMock()
+        mock_mistral_resp = MagicMock()
+        mock_mistral_resp.choices = [MagicMock()]
+        mock_mistral_resp.choices[0].message.content = "direct mistral"
+        mock_mistral.chat.complete.return_value = mock_mistral_resp
+
+        ns = self._make_namespace(mistral_client=mock_mistral)
+        result = ns.complete(model="mistral-medium", messages=[{"role": "user", "content": "hi"}])
+
+        mock_mistral.chat.complete.assert_called_once_with(
+            model="mistral-medium", messages=[{"role": "user", "content": "hi"}]
         )
-        with pytest.raises(RuntimeError, match="Azure credentials not configured"):
-            ns.complete(model="ignored", messages=[])
+        assert result.choices[0].message.content == "direct mistral"
+
+    def test_no_backend_raises_runtime_error(self):
+        ns = self._make_namespace()
+        with pytest.raises(RuntimeError, match="No LLM backend available"):
+            ns.complete(model="m", messages=[])
+
+    def test_azure_partial_config_treated_as_unavailable(self):
+        """Only endpoint without key (or vice versa) → skip Azure, use Mistral."""
+        mock_mistral = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.choices = [MagicMock()]
+        mock_resp.choices[0].message.content = "ok"
+        mock_mistral.chat.complete.return_value = mock_resp
+
+        ns = self._make_namespace(azure_endpoint="https://x.com", azure_api_key=None, mistral_client=mock_mistral)
+        result = ns.complete(model="m", messages=[])
+        mock_mistral.chat.complete.assert_called_once()
+        assert result.choices[0].message.content == "ok"
 
 
 # ---------------------------------------------------------------------------
@@ -123,7 +188,7 @@ class TestAzureHttpCall:
     def test_url_construction(self):
         ns = _ChatNamespace("https://my-endpoint.azure.com", "key123", "model-abc", None)
         with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
             ns._azure_complete(messages=[{"role": "user", "content": "hi"}])
 
@@ -133,7 +198,7 @@ class TestAzureHttpCall:
     def test_authorization_header(self):
         ns = _ChatNamespace("https://ep.com", "secret-key", None, None)
         with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
             ns._azure_complete(messages=[])
 
@@ -144,7 +209,7 @@ class TestAzureHttpCall:
     def test_model_in_payload(self):
         ns = _ChatNamespace("https://ep.com", "k", "my-model", None)
         with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
             ns._azure_complete(messages=[{"role": "user", "content": "x"}])
 
@@ -154,7 +219,7 @@ class TestAzureHttpCall:
     def test_no_model_when_none(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
         with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
             ns._azure_complete(messages=[])
 
@@ -164,7 +229,7 @@ class TestAzureHttpCall:
     def test_temperature_forwarded(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
         with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
             ns._azure_complete(messages=[], temperature=0.7)
 
@@ -174,7 +239,7 @@ class TestAzureHttpCall:
     def test_default_max_tokens(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
         with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success()
         ) as mock_post:
             ns._azure_complete(messages=[])
 
@@ -184,8 +249,7 @@ class TestAzureHttpCall:
     def test_response_wrapping(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
         with patch(
-            "src.components.inference.azure_mistral_client.requests.post",
-            return_value=self._mock_post_success("hello azure"),
+            "src.components.inference.llm_client.requests.post", return_value=self._mock_post_success("hello azure")
         ):
             result = ns._azure_complete(messages=[])
 
@@ -198,7 +262,7 @@ class TestAzureHttpCall:
         ns = _ChatNamespace("https://ep.com", "k", None, None)
         mock_resp = MagicMock()
         mock_resp.raise_for_status.side_effect = req.exceptions.HTTPError("429 Too Many Requests")
-        with patch("src.components.inference.azure_mistral_client.requests.post", return_value=mock_resp):
+        with patch("src.components.inference.llm_client.requests.post", return_value=mock_resp):
             with pytest.raises(req.exceptions.HTTPError):
                 ns._azure_complete(messages=[])
 
@@ -238,37 +302,56 @@ class TestEmbeddingsNamespace:
 
 
 class TestGetLlmClientFactory:
-    def test_provider_local_gemma_returns_local_client(self):
+    def test_both_azure_and_mistral(self):
         env = {
-            "LLM_PROVIDER": "local_gemma",
-            "LOCAL_LLM_MODEL": "google/gemma-3-4b-it",
-            "LOCAL_LLM_DEVICE": "cpu",
-        }
-        with patch.dict(os.environ, env, clear=False):
-            client = get_llm_client()
-        assert isinstance(client, LocalGemma)
-
-    def test_provider_azure_returns_mistral_azure(self):
-        env = {
-            "LLM_PROVIDER": "azure",
             "AZURE_MISTRALAI_API_ENDPOINT": "https://az.com",
             "AZURE_MISTRALAI_API_KEY": "az-key",
             "AZURE_MISTRALAI_MODEL": "az-model",
-            "MISTRAL_API_KEY": "",
+            "MISTRAL_API_KEY": "mi-key",
         }
         with patch.dict(os.environ, env, clear=False):
             client = get_llm_client()
 
-        assert isinstance(client, MistralAzure)
+        assert isinstance(client, LLMClient)
         assert client.chat._azure_endpoint == "https://az.com"
         assert client.chat._azure_api_key == "az-key"
         assert client.chat._azure_model == "az-model"
+        assert client.chat._mistral is not None
 
-    def test_provider_azure_missing_credentials_raises(self):
+    def test_only_mistral(self):
+        env = {
+            "MISTRAL_API_KEY": "mi-key",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with patch.dict(
+                os.environ,
+                {
+                    "AZURE_MISTRALAI_API_ENDPOINT": "",
+                    "AZURE_MISTRALAI_API_KEY": "",
+                },
+            ):
+                client = get_llm_client()
+
+        assert client.chat._azure_endpoint in ("", None)
+        assert client.chat._mistral is not None
+
+    def test_only_azure(self):
+        env = {
+            "AZURE_MISTRALAI_API_ENDPOINT": "https://az.com",
+            "AZURE_MISTRALAI_API_KEY": "az-key",
+            "AZURE_MISTRALAI_MODEL": "az-model",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with patch.dict(os.environ, {"MISTRAL_API_KEY": ""}):
+                client = get_llm_client()
+
+        assert client.chat._azure_endpoint == "https://az.com"
+        assert client.chat._mistral is None
+
+    def test_no_credentials_raises(self):
         with patch.dict(
             os.environ,
             {
-                "LLM_PROVIDER": "azure",
                 "AZURE_MISTRALAI_API_ENDPOINT": "",
                 "AZURE_MISTRALAI_API_KEY": "",
                 "AZURE_MISTRALAI_MODEL": "",
@@ -296,7 +379,7 @@ class TestConsumerCompatibility:
 
     @staticmethod
     def _mock_client() -> MagicMock:
-        return MagicMock(spec=MistralAzure)
+        return MagicMock(spec=LLMClient)
 
     def test_mistral_inference_no_api_key(self):
         mc = self._mock_client()
@@ -315,12 +398,10 @@ class TestConsumerCompatibility:
 
     def test_get_default_llm_factory(self):
         mc = self._mock_client()
-        with patch("src.components.inference.llm_client.get_llm_client", return_value=mc), patch.dict(
-            os.environ, {"LOCAL_LLM_MODEL": "google/gemma-3-4b-it"}, clear=False
-        ):
+        with patch("src.components.inference.llm_client.get_llm_client", return_value=mc):
             wrapper = get_default_llm()
         assert wrapper.client is mc
-        assert wrapper.model == "google/gemma-3-4b-it"
+        assert wrapper.model == "mistral-medium"
 
     def test_reference_resolver_accepts_api_key(self):
         mc = self._mock_client()
@@ -397,10 +478,10 @@ class TestConsumerCompatibility:
 
 
 class TestFallbackEndToEnd:
-    """Simulate a full Azure flow without real API calls."""
+    """Simulate a full fallback flow through LLMClient without real APIs."""
 
     def test_azure_success_end_to_end(self):
-        client = MistralAzure(
+        client = LLMClient(
             azure_endpoint="https://ep.azure.com",
             azure_api_key="az-secret",
             azure_model="az-model",
@@ -411,19 +492,29 @@ class TestFallbackEndToEnd:
         mock_http_resp.json.return_value = {"choices": [{"message": {"content": "azure says hi"}}]}
         mock_http_resp.raise_for_status = MagicMock()
 
-        with patch("src.components.inference.azure_mistral_client.requests.post", return_value=mock_http_resp):
+        with patch("src.components.inference.llm_client.requests.post", return_value=mock_http_resp):
             resp = client.chat.complete(model="any", messages=[{"role": "user", "content": "test"}])
 
         assert resp.choices[0].message.content == "azure says hi"
 
-    def test_azure_failure_end_to_end_raises_runtime(self):
-        client = MistralAzure(
+    def test_azure_failure_fallback_end_to_end(self):
+        mock_mistral = MagicMock()
+        mock_sdk_resp = MagicMock()
+        mock_sdk_resp.choices = [MagicMock()]
+        mock_sdk_resp.choices[0].message.content = "mistral says hi"
+        mock_mistral.chat.complete.return_value = mock_sdk_resp
+
+        client = LLMClient(
             azure_endpoint="https://ep.azure.com",
             azure_api_key="az-secret",
         )
-        with patch("src.components.inference.azure_mistral_client.requests.post", side_effect=ConnectionError("offline")):
-            with pytest.raises(RuntimeError, match="Azure chat completion failed"):
-                client.chat.complete(model="ignored", messages=[{"role": "user", "content": "test"}])
+        client.chat._mistral = mock_mistral
+
+        with patch("src.components.inference.llm_client.requests.post", side_effect=ConnectionError("offline")):
+            resp = client.chat.complete(model="mistral-medium", messages=[{"role": "user", "content": "test"}])
+
+        assert resp.choices[0].message.content == "mistral says hi"
+        mock_mistral.chat.complete.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
@@ -431,6 +522,9 @@ class TestFallbackEndToEnd:
 # ---------------------------------------------------------------------------
 
 _has_azure = bool(os.getenv("AZURE_MISTRALAI_API_ENDPOINT") and os.getenv("AZURE_MISTRALAI_API_KEY"))
+_has_mistral = bool(os.getenv("MISTRAL_API_KEY"))
+
+
 @pytest.mark.skipif(not _has_azure, reason="Azure Mistral credentials not set")
 def test_integration_azure_chat():
     """Real Azure chat completion (no fallback)."""
@@ -445,12 +539,31 @@ def test_integration_azure_chat():
     print(f"[Azure integration] response: {content.strip()!r}")
 
 
+@pytest.mark.skipif(not _has_mistral, reason="MISTRAL_API_KEY not set")
+def test_integration_mistral_fallback():
+    """Force Mistral fallback by using an invalid Azure endpoint."""
+    client = LLMClient(
+        azure_endpoint="https://nonexistent-endpoint-xyz.fake.azure.com",
+        azure_api_key="invalid-key",
+        azure_model="fake",
+        mistral_api_key=os.getenv("MISTRAL_API_KEY"),
+    )
+    resp = client.chat.complete(
+        model="mistral-medium",
+        messages=[{"role": "user", "content": "Reply with exactly: fallback-ok"}],
+    )
+    content = resp.choices[0].message.content
+    assert content is not None
+    assert len(content.strip()) > 0
+    print(f"[Mistral fallback integration] response: {content.strip()!r}")
+
+
 _has_cohere = bool(os.getenv("AZURE_COHERE_API_ENDPOINT") and os.getenv("COHERE_API_KEY"))
 
 
 @pytest.mark.skipif(
-    not _has_cohere,
-    reason="No embedding credentials set (AZURE_COHERE + COHERE_API_KEY)",
+    not (_has_cohere or _has_mistral),
+    reason="No embedding credentials set (AZURE_COHERE or MISTRAL_API_KEY)",
 )
 def test_integration_embeddings():
     """Real embeddings call via the centralized embedding client."""

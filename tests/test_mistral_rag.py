@@ -3,7 +3,7 @@ from rich.console import Console, Group
 from rich.panel import Panel
 
 from src.datasets.datasets import load_dataset
-from src.pipelines.dense_rag import DenseRAG
+from src.pipelines.dense_rag import MistralRAG
 
 console = Console()
 
@@ -11,8 +11,8 @@ DATASETS = ["paulgrahamQA", "lafontaineQA"]
 
 
 def test_mistral_rag():
-    """Test DenseRAG on multiple datasets and display Q&A with retrieved chunks."""
-    rag = DenseRAG(chunk_size=2048, top_k=4)
+    """Test MistralRAG on multiple datasets and display Q&A with retrieved chunks."""
+    rag = MistralRAG(chunk_size=2048, top_k=4)
     console.print("[bold orange_red1]Testing Mistral RAG[/bold orange_red1]")
 
     for dataset_name in DATASETS:

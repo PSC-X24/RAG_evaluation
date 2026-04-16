@@ -1,8 +1,7 @@
 """Evaluate RAG outputs with an LLM-as-judge prompt.
 
 Default :func:`binary_score` behavior is a **stub** (no LLM call). Pass
-``use_llm=True`` and a real provider implementing
-:class:`~src.core.architecture.llm_client.LLMClientBase`
+``use_llm=True`` and a real :class:`~src.components.inference.llm_client.LLMClient`
 for production judging. A future root ``config.yaml`` may hold default model and
 prompt paths (see CONTRIBUTING.md); until then use arguments and environment.
 """
@@ -17,7 +16,7 @@ import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from src.core.architecture.llm_client import LLMClientBase
+from src.components.inference.llm_client import LLMClient
 from src.core.models import Chunk
 from src.utils.inference import RateLimiter
 
@@ -112,7 +111,7 @@ def stub_binary_score(
     answer: str,
     chunks: list[Chunk],
     *,
-    llm: LLMClientBase | None = None,
+    llm: LLMClient | None = None,
 ) -> float:
     """Explicit no-op judge: always returns ``1.0`` and warns.
 
@@ -131,7 +130,7 @@ def stub_binary_score(
     """
     warnings.warn(
         "stub_binary_score does not call an LLM; it always returns 1.0. "
-        "Use binary_score(..., use_llm=True) with a configured provider client for real judging.",
+        "Use binary_score(..., use_llm=True) with a configured LLMClient for real judging.",
         UserWarning,
         stacklevel=2,
     )
@@ -142,7 +141,7 @@ def binary_score(
     query: str,
     answer: str,
     chunks: list[Chunk],
-    llm: LLMClientBase | None = None,
+    llm: LLMClient | None = None,
     *,
     use_llm: bool = False,
     model: str = "mistral-medium",
@@ -204,7 +203,7 @@ def per_chunk_hit_score(
     query: str,
     answer: str,
     chunks: list[str],
-    llm: LLMClientBase | None = None,
+    llm: LLMClient | None = None,
     *,
     use_llm: bool = False,
     model: str = "mistral-medium",
@@ -257,7 +256,7 @@ def binary_score_batch(
     queries: list[str],
     answers: list[str],
     chunks_list: list[list[str]],
-    llm: LLMClientBase,
+    llm: LLMClient,
     *,
     batch_size: int = 5,
     use_llm: bool = True,
@@ -383,7 +382,7 @@ def per_chunk_hit_score_batch(
     queries: list[str],
     answers: list[str],
     chunks_list: list[list[str]],
-    llm: LLMClientBase,
+    llm: LLMClient,
     *,
     batch_size: int = 16,
     model: str = "mistral-medium",

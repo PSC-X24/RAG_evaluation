@@ -2,17 +2,17 @@
 
 For an explicit path use e.g. ``src.components.inference.llm_client``."""
 
-from .azure_mistral_client import MistralAzure
-from .llm_client import LLMPipelineWrapper, get_default_llm, get_llm_client
-from .local_gemma_client import LocalGemma
-from .gemma_inference import GemmaInference
+from .llm_client import (
+    LLMClient,
+    LLMPipelineWrapper,
+    get_default_llm,
+    get_llm_client,
+)
 from .mistral_inference import MistralInference
 
 __all__ = [
-    "MistralAzure",
+    "LLMClient",
     "LLMPipelineWrapper",
-    "LocalGemma",
-    "GemmaInference",
     "MistralInference",
     "get_default_llm",
     "get_llm_client",

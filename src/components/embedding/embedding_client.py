@@ -1,38 +1,54 @@
-"""Embedding client facade with provider-specific implementations."""
+"""Embedding clients with provider-specific subclasses and fallback routing."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import random
+from time import sleep, time
 
 import numpy as np
+import requests
 from dotenv import load_dotenv
-from sentence_transformers import SentenceTransformer
-
-from src.core.architecture.embedding import EmbeddingClientBase
-
-from .azure_embedding_client import AzureCohereEmbedding
-from .local_gemma_embedding_client import LocalGemmaEmbedding
+from mistralai.client import Mistral
 
 
-class EmbeddingClient(EmbeddingClientBase):
-    """Backward-compatible embedding client with Azure-first routing."""
+class EmbeddingClient:
+    """General embedding client with provider fallback orchestration."""
+
+    _last_query_time: float = 0.0
 
     def __init__(
         self,
         *,
-        enforce_azure: bool = False,
+        enforce_azure: bool = True,
         azure_endpoint: str | None = None,
         azure_api_key: str | None = None,
         azure_model: str | None = None,
+        mistral_api_key: str | None = None,
+        mistral_model: str = "mistral-embed",
         fallback_model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
-        **_: object,
     ) -> None:
-        self._providers: list[object] = []
+        raise NotImplementedError(
+            "Implementation of EmbeddingClient not up-to-date. Use get_embedder() to get a ready-to-use client based on environment variables."
+        )
+        self._azure_endpoint = azure_endpoint
+        self._azure_api_key = azure_api_key
+        self._azure_model = azure_model
+        self._fallback_model_name = fallback_model_name
+        self._fallback_model = None
+        self._disable_azure_provider = False
+        self._active_provider_type: type[EmbeddingClient] | None = None
+        self._enforce_azure = enforce_azure
+
+        self._providers: list[EmbeddingClient] = []
         if azure_endpoint and azure_api_key:
-            self._providers.append(AzureCohereEmbedding(endpoint=azure_endpoint, api_key=azure_api_key, model=azure_model))
+            self._providers.append(
+                CohereEmbeddingClient(endpoint=azure_endpoint, api_key=azure_api_key, model=azure_model)
+            )
         elif enforce_azure:
             raise ValueError("Azure Cohere configuration is incomplete but enforce_azure is True.")
-<<<<<<< HEAD
 
         if mistral_api_key:
             self._providers.append(MistralEmbeddingClient(api_key=mistral_api_key, model=mistral_model))
@@ -390,9 +406,6 @@ class SimpleAzureEmbeddingClient:
             self.embed_batch(list(texts), batch_size=batch_size, input_type=resolved, to_cache=to_cache),
             dtype=np.float32,
         )
-=======
-        self._providers.append(LocalEmbeddingClient(model_name=fallback_model_name))
->>>>>>> 285c95f (clean up inference/embedding providers and drop legacy aliases)
 
     def embed(self, text: str, input_type: str = "search_query", to_cache: bool = True) -> list[float]:
         return self.embed_batch([text], batch_size=1, input_type=input_type, to_cache=to_cache)[0]
@@ -404,9 +417,16 @@ class SimpleAzureEmbeddingClient:
         input_type: str = "search_document",
         to_cache: bool = True,
     ) -> list[list[float]]:
+
+        normalized_input_type = self._normalize_input_type(input_type)
+
+        if len(texts) > 1:
+            print(
+                f"[Embedding Client] Starting batch embedding for {len(texts)} texts with input_type='{normalized_input_type}', batch_size={batch_size}."
+            )
+
         if not texts:
             return []
-<<<<<<< HEAD
 
         total_batches = (len(texts) + batch_size - 1) // batch_size
         all_embeddings: list[list[float]] = []
@@ -555,63 +575,70 @@ class SimpleAzureEmbeddingClient:
 
     def _write_cache_with_retry(self, path: str, payload: dict[str, list[float]]) -> None:
         for attempt in range(1, 4):
-=======
-        last_exc: Exception | None = None
-        for provider in self._providers:
->>>>>>> 285c95f (clean up inference/embedding providers and drop legacy aliases)
             try:
-                if isinstance(provider, AzureCohereEmbedding):
-                    return provider.embed_batch(texts, batch_size=batch_size, input_type=input_type)
-                if isinstance(provider, LocalEmbeddingClient):
-                    return provider.embed_batch(texts, batch_size=batch_size, input_type=input_type)
-            except Exception as exc:
-                last_exc = exc
-                continue
-        if last_exc is not None:
-            raise last_exc
-        raise RuntimeError("No embedding provider configured.")
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(payload, handle, separators=(",", ":"))
+                return
+            except OSError as exc:
+                if attempt < 3:
+                    print(f"WARNING: Failed to write cache file '{path}' on attempt {attempt}: {exc}")
+                    EmbeddingClient._sleep_with_backoff(attempt, base_s=0.25, cap_s=1.0)
+                    continue
+                raise RuntimeError(f"Failed to write cache file after {attempt} attempts: {path}") from exc
 
-    def encode(
-        self,
-        texts: str | list[str],
-        batch_size: int = 16,
-        input_type: str | None = None,
-    ) -> np.ndarray:
-        resolved_type = input_type or ("search_query" if isinstance(texts, str) else "search_document")
-        if isinstance(texts, str):
-            return np.array(self.embed(texts, input_type=resolved_type), dtype=np.float32)
-        return np.array(self.embed_batch(texts, batch_size=batch_size, input_type=resolved_type), dtype=np.float32)
+    def _azure_embed(self, texts: list[str], input_type: str) -> list[list[float]]:
+        url = f"{self._endpoint}/v1/embeddings"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self._api_key}",
+        }
+        payload: dict = {"input": texts, "input_type": self._map_input_type(input_type)}
+        if self._model:
+            payload["model"] = self._model
 
+        resp = requests.post(url, headers=headers, json=payload, timeout=self._request_timeout_s + len(texts) * 0.5)
+        resp.raise_for_status()
+        data = resp.json()
 
-def get_embedder() -> EmbeddingClient:
-    """Build an embedding client from environment variables."""
-    load_dotenv()
-    embedding_provider = (os.getenv("EMBEDDING_PROVIDER") or "local_gemma").strip().lower()
-    local_model = os.getenv("LOCAL_EMBEDDING_MODEL") or "google/embeddinggemma-300M"
-    hf_api_key = os.getenv("HF_API_KEY")
+        items = sorted(data["data"], key=lambda x: x["index"])
+        return [item["embedding"] for item in items]
 
-    if embedding_provider in {"local", "local_gemma", "gemma"}:
-        print(f"Using local embedding provider with model: {local_model}")
-        return LocalGemmaEmbedding(model_name=local_model, hf_api_key=hf_api_key)
-
-    cohere_endpoint = os.getenv("AZURE_COHERE_API_ENDPOINT")
-    cohere_key = os.getenv("COHERE_API_KEY")
-    cohere_model = os.getenv("AZURE_COHERE_MODEL")
-    if not cohere_key or not cohere_endpoint or not cohere_model:
-        print("Azure Cohere configuration not found, switching to local embedding provider.")
-        return LocalGemmaEmbedding(model_name=local_model, hf_api_key=hf_api_key)
-    return AzureCohereEmbedding(endpoint=cohere_endpoint, api_key=cohere_key, model=cohere_model)
+    @staticmethod
+    def _is_retryable_error(exc: Exception) -> bool:
+        if EmbeddingClient._is_rate_limit_error(exc) or EmbeddingClient._is_transient_network_error(exc):
+            return True
+        resp = getattr(exc, "response", None)
+        status = getattr(resp, "status_code", None)
+        return isinstance(status, int) and 500 <= status < 600
 
 
-class LocalEmbeddingClient:
+class MistralEmbeddingClient(EmbeddingClient):
+    """Mistral embeddings provider."""
+
+    def __init__(self, *, api_key: str, model: str = "mistral-embed") -> None:
+        self._mistral = Mistral(api_key=api_key)
+        self._mistral_model = model
+
+    def _embed_batch_impl(self, texts: list[str], input_type: str) -> list[list[float]]:
+        _ = input_type  # mistral does not use that
+        resp = self._mistral.embeddings.create(model=self._mistral_model, inputs=texts)
+        return [item.embedding for item in resp.data]
+
+
+class LocalEmbeddingClient(EmbeddingClient):
     """Local sentence-transformers embeddings provider."""
 
     def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2") -> None:
+        raise NotImplementedError(
+            "Implementation of LocalEmbeddingClient not up-to-date. Use get_embedder() to get a ready-to-use client based on environment variables."
+        )
         self._fallback_model_name = model_name
-        self._fallback_model: SentenceTransformer | None = None
+        self._fallback_model = None
 
-    def _get_fallback_model(self) -> SentenceTransformer:
+    def _get_fallback_model(self):
         if self._fallback_model is None:
+            from sentence_transformers import SentenceTransformer
+
             self._fallback_model = SentenceTransformer(self._fallback_model_name)
         return self._fallback_model
 
@@ -620,19 +647,9 @@ class LocalEmbeddingClient:
         embeddings: np.ndarray = model.encode(texts, convert_to_numpy=True)
         return embeddings.tolist()
 
-    def embed(self, text: str, input_type: str = "search_query") -> list[float]:
-        _ = input_type
-        return self.embed_batch([text])[0]
-
-    def embed_batch(
-        self,
-        texts: list[str],
-        batch_size: int = 32,
-        input_type: str = "search_document",
-    ) -> list[list[float]]:
-        _ = (batch_size, input_type)
+    def _embed_batch_impl(self, texts: list[str], input_type: str) -> list[list[float]]:
+        _ = input_type  # not used by spacy
         return self._local_embed(texts)
-<<<<<<< HEAD
 
 
 # Backward-compatible alias
@@ -650,5 +667,3 @@ def get_embedder() -> SimpleAzureEmbeddingClient:
     if not cohere_key or not cohere_endpoint or not cohere_model:
         print("Azure Cohere configuration not found in environment variables, using local fallback only.")
     return SimpleAzureEmbeddingClient(endpoint=cohere_endpoint, api_key=cohere_key, model=cohere_model)
-=======
->>>>>>> 285c95f (clean up inference/embedding providers and drop legacy aliases)
