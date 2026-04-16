@@ -3,11 +3,10 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .dense_rag import DenseRAG, MistralRAG
+    from .dense_rag import DenseRAG
 
 __all__ = [
     "DenseRAG",
-    "MistralRAG",
 ]
 
 
@@ -16,8 +15,4 @@ def __getattr__(name: str):
         from .dense_rag import DenseRAG
 
         return DenseRAG
-    if name == "MistralRAG":
-        from .dense_rag import MistralRAG
-
-        return MistralRAG
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")

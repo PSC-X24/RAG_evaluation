@@ -30,6 +30,37 @@ MISTRAL_API_KEY=your_api_key_here
 ```
 Get your API key from: https://console.mistral.ai/api-keys
 
+### 2.b Local setup on `/Data` (Gemma defaults)
+
+To avoid filling your home directory, keep Hugging Face caches on `/Data`:
+
+```bash
+export XDG_CACHE_HOME=/Data/$USER/.cache
+export HF_HOME=/Data/$USER/.cache/huggingface
+export HUGGINGFACE_HUB_CACHE=/Data/$USER/.cache/huggingface/hub
+export HF_DATASETS_CACHE=/Data/$USER/.cache/huggingface/datasets
+export TRANSFORMERS_CACHE=/Data/$USER/.cache/huggingface/transformers
+mkdir -p /Data/$USER/.cache/huggingface/{hub,datasets,transformers}
+```
+
+Set local providers as defaults in `.env`:
+
+```bash
+LLM_PROVIDER=local_gemma
+LOCAL_LLM_MODEL=google/gemma-3-4b-it
+LOCAL_LLM_DEVICE=cuda
+EMBEDDING_PROVIDER=local_gemma
+LOCAL_EMBEDDING_MODEL=google/embeddinggemma-300M
+```
+
+Authorize Hugging Face access (accept model licenses in the browser, then login):
+- [google/embeddinggemma-300m](https://huggingface.co/google/embeddinggemma-300m)
+- [google/gemma-3-4b-it](https://huggingface.co/google/gemma-3-4b-it)
+
+```bash
+uv run huggingface-cli login
+```
+
 ### 3. Download Datasets
 Requires a hf token with read access to laive collections.
 ```bash
