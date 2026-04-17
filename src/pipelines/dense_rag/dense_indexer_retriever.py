@@ -5,7 +5,7 @@ from __future__ import annotations
 import faiss
 import numpy as np
 
-from src.components.embedding.embedding_client import EmbeddingClient, get_embedder
+from src.components.embedding.embedding_client import get_embedder
 from src.core.architecture.chunking import Chunk
 from src.core.architecture.index_retrieve import Database, IndexerRetriever
 
@@ -57,7 +57,7 @@ class DenseIndexerRetriever(IndexerRetriever):
         *,
         top_k: int = 5,
         embedding_batch_size: int = 64,
-        embedder: EmbeddingClient | None = None,
+        embedder=None,
     ):
         super().__init__(InMemoryFaissDatabase())
         self.embedding_batch_size = embedding_batch_size

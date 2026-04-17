@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from src.components.chunking import BaselineChunker, PropositionChunker
-from src.components.embedding.embedding_client import EmbeddingClient
 from src.components.inference.mistral_inference import MistralInference
 from src.core.architecture.index_retrieve import IndexerRetriever
 from src.core.architecture.inference import Inference
@@ -32,7 +31,7 @@ class DenseRAG(RAG):
         chunk_size: int = 1024,
         top_k: int = 5,
         model: str = "mistral-medium",
-        embedder: EmbeddingClient | None = None,
+        embedder=None,
         inference: Inference | None = None,
         indexer_retriever: IndexerRetriever | None = None,
         chunk_as_propositions_list: bool = False,
