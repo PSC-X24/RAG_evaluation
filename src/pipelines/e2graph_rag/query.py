@@ -288,7 +288,7 @@ class Retriever:
                     print(f"Failed to load FAISS index cache: {e}; rebuilding.")
         print("Building FAISS index over the collapsed tree...")
         docs = self.collapse_tree
-        doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document")
+        doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document", to_cache=False)
         # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])

@@ -282,6 +282,7 @@ class LLMPipelineWrapper:
             )
         except Exception as e:
             if retries_left > 0:
+                sleep(0.3)  # Exponential backoff: 0.1s, 0.2s, ..., 1s
                 return self.send_request(prompt, retries_left - 1)
             else:
                 print("Max retries reached in LLM call. Raising exception.")

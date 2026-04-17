@@ -164,7 +164,7 @@ def _cluster_ids(
             Same as "entity", but L2-normalizes each BM25 vector before K-Means to reduce
             per-node magnitude effects.
     Notes:
-        - If entity-based strategies find no entities, the function falls back to "k-means".
+        - If entity-based strategies find no entities, the function crashes.
         - Any unsupported `strategy` raises `ValueError`.
     """
     if strategy == "document":
@@ -217,9 +217,9 @@ def _cluster_ids(
                     print(f"Processing text {processed}/{len(texts)}...")
         print("Appearance counts computed.")
         if not all_entities:
-            return _cluster_ids(
-                "k-means", node_ids, cluster_size, cache
-            )  # Fallback to k-means clustering if no entities found.
+            raise ValueError(
+                "No entities found in any text. Cannot cluster by entity. Consider using 'k-means' strategy instead."
+            )
 
         entities = sorted(all_entities)
         doc_lengths = [sum(counts.values()) for counts in entity_counts]
@@ -230,7 +230,8 @@ def _cluster_ids(
         # BM25 matrix: rows are chunks, columns are entities.
         bm25_matrix: list[list[float]] = []
         for doc_idx, counts in enumerate(entity_counts):
-            print(f"Computing BM25 for document {doc_idx + 1}/{n_docs} with {len(counts)} entities...")
+            if doc_idx % 100 == 0 or doc_idx == len(entity_counts) - 1:
+                print(f"Computing BM25 for document {doc_idx + 1}/{n_docs} with {len(counts)} entities...")
             dl = doc_lengths[doc_idx] if doc_lengths else 0.0
             row: list[float] = []
             for entity in entities:
@@ -298,7 +299,7 @@ def build_tree(
     # do summarize for the first level.
     summary_id_count = 0
     leaf_ids = [f"leaf_{i}" for i in range(len(text_chunks))]
-    leaf_clusters = _cluster_ids(strategy, leaf_ids, merge_num, cache)
+    leaf_clusters = _cluster_ids(strategy, leaf_ids, merge_num, cache, to_cache=True)
     print("First level clustering done. Number of clusters formed:", len(leaf_clusters))
     leaf_summaries: list[str] = ["" for _ in leaf_clusters]
 

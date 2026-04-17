@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import random
+import tempfile
 from time import sleep, time
 
 import numpy as np
@@ -510,15 +511,8 @@ class SimpleAzureEmbeddingClient:
         if shard_key in self._cache_loaded:
             return
         path = self._cache_path(shard, input_type)
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as handle:
-                data = json.load(handle)
-            if isinstance(data, dict):
-                self._cache_shards[shard_key] = {key: value for key, value in data.items() if isinstance(value, list)}
-            else:
-                self._cache_shards[shard_key] = {}
-        else:
-            self._cache_shards[shard_key] = {}
+        data = self._read_cache_file(path)
+        self._cache_shards[shard_key] = data
         self._cache_loaded.add(shard_key)
 
     def _cache_get(self, text: str, input_type: str) -> list[float] | None:
@@ -549,6 +543,62 @@ class SimpleAzureEmbeddingClient:
             self._write_cache_with_retry(path, self._cache_shards[shard_key])
 
     @staticmethod
+    def _read_cache_file(path: str) -> dict[str, list[float]]:
+        if not os.path.exists(path):
+            return {}
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, json.JSONDecodeError):
+            # Keep execution resilient if a file is temporarily unreadable/corrupted.
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {key: value for key, value in data.items() if isinstance(value, list)}
+
+    @staticmethod
+    def _lock_path(path: str) -> str:
+        return f"{path}.lock"
+
+    @classmethod
+    def _acquire_file_lock(cls, path: str, timeout_s: float = 10.0) -> int:
+        lock_path = cls._lock_path(path)
+        deadline = time() + timeout_s
+        while True:
+            try:
+                return os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+            except FileExistsError as exc:
+                if time() >= deadline:
+                    raise TimeoutError(f"Timed out acquiring cache lock: {lock_path}") from exc
+                sleep(0.05)
+
+    @classmethod
+    def _release_file_lock(cls, path: str, fd: int) -> None:
+        lock_path = cls._lock_path(path)
+        try:
+            os.close(fd)
+        finally:
+            try:
+                os.remove(lock_path)
+            except FileNotFoundError:
+                pass
+
+    @staticmethod
+    def _atomic_write_json(path: str, payload: dict[str, list[float]]) -> None:
+        parent = os.path.dirname(path) or "."
+        fd, tmp_path = tempfile.mkstemp(prefix=".cache_tmp_", suffix=".json", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, separators=(",", ":"))
+            os.replace(tmp_path, path)
+        except Exception:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
+
+    @staticmethod
     def _map_input_type(input_type: str) -> str:
         mapping = {
             "search_query": "query",
@@ -575,16 +625,23 @@ class SimpleAzureEmbeddingClient:
 
     def _write_cache_with_retry(self, path: str, payload: dict[str, list[float]]) -> None:
         for attempt in range(1, 4):
+            lock_fd: int | None = None
             try:
-                with open(path, "w", encoding="utf-8") as handle:
-                    json.dump(payload, handle, separators=(",", ":"))
+                lock_fd = self._acquire_file_lock(path)
+                existing = self._read_cache_file(path)
+                merged = dict(existing)
+                merged.update(payload)
+                self._atomic_write_json(path, merged)
                 return
-            except OSError as exc:
+            except (OSError, TimeoutError) as exc:
                 if attempt < 3:
                     print(f"WARNING: Failed to write cache file '{path}' on attempt {attempt}: {exc}")
                     EmbeddingClient._sleep_with_backoff(attempt, base_s=0.25, cap_s=1.0)
                     continue
                 raise RuntimeError(f"Failed to write cache file after {attempt} attempts: {path}") from exc
+            finally:
+                if lock_fd is not None:
+                    self._release_file_lock(path, lock_fd)
 
     def _azure_embed(self, texts: list[str], input_type: str) -> list[list[float]]:
         url = f"{self._endpoint}/v1/embeddings"

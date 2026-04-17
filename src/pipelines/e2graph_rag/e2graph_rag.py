@@ -200,7 +200,7 @@ class E2GraphRAGConfig:
                     or settings["use_bm25_support_path_retrieval"]
                     or settings["use_reworked_occurrence_scoring"]
                 ):
-                    raise ValueError("Invalid config: use_legacy_query=True is not compatible with query changes.")
+                    continue
 
             if settings["use_reworked_occurrence_scoring"] and settings["retrieval_start"] == "dense":
                 print("Skipped a config with strategy=='dense' and use_reworked_occurrence_scoring==True.")
