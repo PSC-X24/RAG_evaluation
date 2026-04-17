@@ -121,7 +121,7 @@ class SimpleAzureEmbeddingClient:
                     last_exc = exc
                     print(f"WARNING: [Embedding Client] Error occurred while embedding batch: {exc}")
                     if attempt < 7 and self._is_retryable_error(exc):
-                        self._sleep_with_backoff(attempt)
+                        SimpleAzureEmbeddingClient._sleep_with_backoff(attempt)
                         continue
                     raise RuntimeError(
                         f"Azure Cohere embedding failed after {attempt} attempts with error: {exc}"
@@ -264,7 +264,7 @@ class SimpleAzureEmbeddingClient:
             except OSError as exc:
                 if attempt < 3:
                     print(f"WARNING: Failed to write cache file '{path}' on attempt {attempt}: {exc}")
-                    EmbeddingClient._sleep_with_backoff(attempt, base_s=0.25, cap_s=1.0)
+                    SimpleAzureEmbeddingClient._sleep_with_backoff(attempt, base_s=0.25, cap_s=1.0)
                     continue
                 raise RuntimeError(f"Failed to write cache file after {attempt} attempts: {path}") from exc
 
@@ -287,7 +287,9 @@ class SimpleAzureEmbeddingClient:
 
     @staticmethod
     def _is_retryable_error(exc: Exception) -> bool:
-        if EmbeddingClient._is_rate_limit_error(exc) or EmbeddingClient._is_transient_network_error(exc):
+        if SimpleAzureEmbeddingClient._is_rate_limit_error(
+            exc
+        ) or SimpleAzureEmbeddingClient._is_transient_network_error(exc):
             return True
         resp = getattr(exc, "response", None)
         status = getattr(resp, "status_code", None)
