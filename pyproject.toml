@@ -28,6 +28,8 @@ dependencies = [
     "spacy==3.8.11",
     "torch==2.9.1",
     "transformers",
+    "ragas>=0.1.0",
+    "instructor<1.4",
     "ruff",
     "pytest>=8.4.2",
     "accelerate>=1.13.0",
