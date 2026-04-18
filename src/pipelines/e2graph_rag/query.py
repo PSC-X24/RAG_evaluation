@@ -358,7 +358,10 @@ class Retriever:
 
         for leaf_id in leaf_ids:
             counts = self.appearance_count.get(leaf_id, {})
-            if not counts:
+            if not isinstance(counts, dict) or not counts:
+                print(
+                    f"Warning: appearance_count for {leaf_id} is not a valid dict with counts in _compute_bm25_stats. Skipping."
+                )
                 continue
             length = sum(counts.values())
             doc_lengths.append(length)
