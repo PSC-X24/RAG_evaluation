@@ -90,7 +90,7 @@ class _ChatNamespace:
     @staticmethod
     def _create_rate_limiter() -> RateLimiter:
         max_calls_env = os.getenv("LLM_CLIENT_MAX_CALLS_PER_SECOND")
-        max_calls_per_second = float(max_calls_env) if max_calls_env else 0.9
+        max_calls_per_second = float(max_calls_env) if max_calls_env else 0.75
         return RateLimiter(max_calls_per_second=max_calls_per_second)
 
     def complete(self, *, model: str, messages: list[dict], **kwargs):
