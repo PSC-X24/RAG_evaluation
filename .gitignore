@@ -28,3 +28,4 @@ benchmarks/
 notebooks/grid_search.log
 notebooks/answer_grades/vidore_v3_hr_answer_grades.json
 /notebooks/answer_grades
+/src/components/embedding/cache_embeddings
