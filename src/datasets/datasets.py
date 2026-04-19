@@ -203,12 +203,14 @@ def _resolve_document_content(
 
     # Reconstruct the document with resolved chunks
     resolved_doc = SourceDocument(
+        title=doc.title,
+        extension=doc.extension,
         id=doc.id,
         complete_content="\n".join(resolved_chunks),
         description=doc.description
         + "\n\nDocument content with pronouns and references resolved for better context-independence.",
         labels=doc.labels + ["reference_resolved"],
-        pages_content=None,  # Clear pages_content to avoid confusion, as page boundaries may not be preserved after resolution
+        pages_content=[],  # Clear pages_content to avoid confusion, as page boundaries may not be preserved after resolution
     )
 
     return resolved_doc

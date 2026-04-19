@@ -231,7 +231,7 @@ class ReferenceResolver:
 
         Returns:
             (list of resolved chunks or None, list of indices that succeeded).
-            On >80% success: returns full list (with originals for missing chunks).
+            On >80% success: returns full list (with None for missing chunks) and parsed indices.
             On 60-80% success: returns only successful chunks with their indices.
             On <60% success: returns (None, []) for full retry.
         """
@@ -264,7 +264,7 @@ class ReferenceResolver:
             for idx, text in zip(parsed_indices, resolved):
                 if idx < expected_count:
                     full_result[idx] = text
-            return (full_result, list(range(expected_count)))
+            return (full_result, parsed_indices)
         elif success_rate >= 0.60:
             # 60-80%: Return only successfully parsed chunks (caller will retry failures)
             return (resolved, parsed_indices)
@@ -407,7 +407,8 @@ class ReferenceResolver:
 
         # Build list of batches with their metadata
         batches = []
-        for batch_start in range(0, len(texts), batch_size):
+        for id_batch, batch_start in enumerate(range(0, len(texts), batch_size)):
+            print(f"Preparing batch {id_batch + 1}/{(len(texts) + batch_size - 1) // batch_size}")
             batch_end = min(batch_start + batch_size, len(texts))
             batch_texts = texts[batch_start:batch_end]
             batch_contexts = contexts[batch_start:batch_end]
@@ -438,7 +439,12 @@ class ReferenceResolver:
 
         return resolved_all
 
-    def _process_batch_single(self, batch_texts: list[str], batch_contexts: list[str | None]) -> tuple[list[str], bool]:
+    def _process_batch_single(
+        self,
+        batch_texts: list[str],
+        batch_contexts: list[str | None],
+        apply_rate_limit: bool = True,
+    ) -> tuple[list[str], bool]:
         """Process a single batch and return (resolved_texts, success).
 
         Enhancement 3: Selective per-item retry on parse failure
@@ -447,9 +453,18 @@ class ReferenceResolver:
 
         Enhancement 7: Graceful degradation on LLM errors
         - On LLM error after retries: return original texts (not empty)
+
+        Args:
+            batch_texts: Text chunks in this batch.
+            batch_contexts: Optional contexts aligned with ``batch_texts``.
+            apply_rate_limit: If True, apply per-batch rate limiting before calling
+                the LLM. Set to False when an external caller already did it.
         """
         batch_prompt = self._build_batch_prompt(batch_texts, batch_contexts)
         try:
+            if apply_rate_limit:
+                self.rate_limiter.wait_if_needed()
+
             response = self._call_llm_with_prompt([{"role": "user", "content": batch_prompt}], apply_rate_limit=False)
 
             if response:
@@ -459,13 +474,10 @@ class ReferenceResolver:
                     # Complete parse failure: retry failed items in smaller batches
                     return self._retry_failed_items(batch_texts, batch_contexts, [])
                 elif len(success_indices) == len(batch_texts):
-                    # Partial or full success with >80%: Fill in missing items from originals
-                    for i in range(len(batch_texts)):
-                        if resolved_batch[i] is None:
-                            resolved_batch[i] = batch_texts[i]
+                    # Full parse success: return batch directly
                     return (resolved_batch, True)
                 else:
-                    # Partial success (60-80%): Retry only failed items
+                    # Partial success (including >80% with missing items): retry failures
                     failed_indices = [i for i in range(len(batch_texts)) if i not in success_indices]
                     return self._retry_failed_items_with_successes(
                         batch_texts, batch_contexts, success_indices, resolved_batch, failed_indices
@@ -598,6 +610,9 @@ class ReferenceResolver:
             # Submit all batch jobs with per-batch rate limiting
             future_to_batch = {}
             for batch_entry in batches:
+                print(
+                    f"Submitting batch for parallel processing: batch size {len(batch_entry[0]) if batch_entry[0] else len(batch_entry[4])}"
+                )
                 batch_texts, batch_contexts, batch_start, batch_end, already_resolved = batch_entry
 
                 if already_resolved is not None:
@@ -609,7 +624,7 @@ class ReferenceResolver:
                     self.rate_limiter.wait_if_needed()
 
                     # Submit batch for concurrent processing
-                    future = executor.submit(self._process_batch_single, batch_texts, batch_contexts)
+                    future = executor.submit(self._process_batch_single, batch_texts, batch_contexts, False)
                     future_to_batch[future] = (batch_start, batch_texts, batch_contexts)
 
             # Collect results as they complete
