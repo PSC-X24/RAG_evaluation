@@ -136,6 +136,31 @@ class RAG:
             all_chunks.extend(chunked_document.chunks)
         self.indexer_retriever.index(all_chunks, self.chunker.overlap(), **kwargs)
 
+    def initialize_from_dataset(
+        self,
+        dataset: RagDataset,
+        *,
+        refresh_cache: bool = False,
+        reference_resolver=None,
+        proposition_extractor=None,
+        use_legacy_pdf_parser: bool = False,
+        verbose: bool = True,
+        **kwargs,
+    ):
+        """Initialize the RAG system directly from a dataset instance.
+
+        This convenience method loads source documents via the dataset object,
+        then delegates to ``initialize_from_documents``.
+        """
+        documents = dataset.load_documents(
+            refresh_cache=refresh_cache,
+            reference_resolver=reference_resolver,
+            proposition_extractor=proposition_extractor,
+            use_legacy_pdf_parser=use_legacy_pdf_parser,
+            verbose=verbose,
+        )
+        self.initialize_from_documents(documents, **kwargs)
+
     def initialize_from_serialized_database(self, data: bytes):
         """Initialize the RAG system from a serialized database.
 

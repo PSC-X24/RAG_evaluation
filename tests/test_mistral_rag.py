@@ -52,7 +52,7 @@ def test_mistral_rag():
             console.print(traceback.format_exc())
             continue
 
-        questions = dataset.sample_question(k=1)
+        questions = dataset.sample_question(m=1)
         if not questions:
             console.print(f"[yellow]No questions found in {dataset_name}[/yellow]")
             continue

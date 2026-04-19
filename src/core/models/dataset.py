@@ -213,19 +213,30 @@ class RagDataset(BaseModel):
     questions: dict[str, RagDatasetQuestion]  # the questions in the dataset
     lang: str = "en"  # language of the dataset
 
-    def sample_question(self, k: int = 1) -> list[RagDatasetQuestion]:
-        """Return a random sample of k different questions.
+    def sample_question(self, m: int = 1) -> list[RagDatasetQuestion]:
+        """Return a random sample of m different questions.
+
+        If ``m`` exceeds the number of questions in the dataset, all questions are
+        returned in random order (same as ``k=min(m, n)`` for ``random.sample``).
 
         Args:
-            k (int): Number of questions to sample.
+            m (int): Number of questions to sample. Must be non-negative.
 
         Returns:
-            List[RagDatasetQuestion]: List of randomly sampled questions.
+            List[RagDatasetQuestion]: List of randomly sampled questions (length
+            ``min(m, n)`` where ``n`` is the dataset size). Empty if the dataset
+            has no questions or ``m == 0``.
 
         """
         import random
 
-        idx = random.sample(list(self.questions.keys()), k=k)
+        if m < 0:
+            raise ValueError("m must be non-negative")
+        keys = list(self.questions.keys())
+        if not keys or m == 0:
+            return []
+        k = min(m, len(keys))
+        idx = random.sample(keys, k=k)
         return [self.questions[qid] for qid in idx]
 
     def get_question(self, question_id: str, default: RagDatasetQuestion | None = None) -> RagDatasetQuestion | None:
@@ -240,6 +251,31 @@ class RagDataset(BaseModel):
 
         """
         return self.questions.get(question_id, default)
+
+    def load_documents(
+        self,
+        *,
+        refresh_cache: bool = False,
+        reference_resolver=None,
+        proposition_extractor=None,
+        use_legacy_pdf_parser: bool = False,
+        verbose: bool = True,
+    ) -> list:
+        """Load source documents for this dataset.
+
+        This is a convenience wrapper around ``load_documents_from_dataset`` that
+        binds the current ``dataset_name`` from the dataset instance.
+        """
+        from src.datasets.datasets_loader import load_documents_from_dataset
+
+        return load_documents_from_dataset(
+            dataset_name=self.dataset_name,
+            refresh_cache=refresh_cache,
+            reference_resolver=reference_resolver,
+            proposition_extractor=proposition_extractor,
+            use_legacy_pdf_parser=use_legacy_pdf_parser,
+            verbose=verbose,
+        )
 
     def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""

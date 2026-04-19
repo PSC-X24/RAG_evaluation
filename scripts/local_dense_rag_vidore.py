@@ -95,7 +95,7 @@ def run_local_dense_rag(
     rag.initialize_from_documents(documents)
     index_time_s = time.perf_counter() - index_start
 
-    sampled_questions = dataset.sample_question(k=questions_to_run)
+    sampled_questions = dataset.sample_question(m=questions_to_run)
     answers: dict[str, RagDatasetAnswer] = {}
     judge_model = os.getenv("LOCAL_LLM_MODEL", "google/gemma-3-4b-it")
 

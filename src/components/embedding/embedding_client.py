@@ -72,7 +72,7 @@ class EmbeddingClient(EmbeddingClientBase):
         return np.array(self.embed_batch(texts, batch_size=batch_size, input_type=resolved_type), dtype=np.float32)
 
 
-def get_embedder() -> EmbeddingClient:
+def get_embedder(verbose: bool = False) -> EmbeddingClient:
     """Build an embedding client from environment variables."""
     load_dotenv()
     embedding_provider = (os.getenv("EMBEDDING_PROVIDER") or "local_gemma").strip().lower()
@@ -80,16 +80,23 @@ def get_embedder() -> EmbeddingClient:
     hf_api_key = os.getenv("HF_API_KEY")
 
     if embedding_provider in {"local", "local_gemma", "gemma"}:
-        print(f"Using local embedding provider with model: {local_model}")
+        if verbose:
+            print(f"Using local embedding provider with model: {local_model}")
         return LocalGemmaEmbedding(model_name=local_model, hf_api_key=hf_api_key)
 
     cohere_endpoint = os.getenv("AZURE_COHERE_API_ENDPOINT")
     cohere_key = os.getenv("COHERE_API_KEY")
     cohere_model = os.getenv("AZURE_COHERE_MODEL")
     if not cohere_key or not cohere_endpoint or not cohere_model:
-        print("Azure Cohere configuration not found, switching to local embedding provider.")
+        if verbose:
+            print("Azure Cohere configuration not found, switching to local embedding provider.")
         return LocalGemmaEmbedding(model_name=local_model, hf_api_key=hf_api_key)
-    return AzureCohereEmbedding(endpoint=cohere_endpoint, api_key=cohere_key, model=cohere_model)
+    return AzureCohereEmbedding(
+        endpoint=cohere_endpoint,
+        api_key=cohere_key,
+        model=cohere_model,
+        verbose=verbose,
+    )
 
 
 class LocalEmbeddingClient:

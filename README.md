@@ -39,7 +39,8 @@ export XDG_CACHE_HOME=/Data/$USER/.cache
 export HF_HOME=/Data/$USER/.cache/huggingface
 export HUGGINGFACE_HUB_CACHE=/Data/$USER/.cache/huggingface/hub
 export HF_DATASETS_CACHE=/Data/$USER/.cache/huggingface/datasets
-export TRANSFORMERS_CACHE=/Data/$USER/.cache/huggingface/transformers
+# export TRANSFORMERS_CACHE=/Data/$USER/.cache/huggingface/transformers
+export HF_HOME=/Data/$USER/.cache/huggingface/transformers
 mkdir -p /Data/$USER/.cache/huggingface/{hub,datasets,transformers}
 ```
 

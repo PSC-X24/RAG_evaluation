@@ -51,6 +51,7 @@ Data path during indexing:
 import json
 import math
 import os
+import random
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from textwrap import shorten
@@ -58,8 +59,10 @@ from typing import Any
 
 import matplotlib.pyplot as plt  # type: ignore[import-untyped]
 import networkx as nx  # type: ignore[import-untyped]
+import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.preprocessing import normalize
+from tqdm import tqdm
 from transformers import AutoTokenizer, Pipeline
 
 from src.components.embedding.embedding_client import get_embedder
@@ -73,10 +76,6 @@ from src.utils.inference import RateLimiter
 _rate_limiter = RateLimiter(max_calls_per_second=0.5)
 
 # Fix random seeds for reproducibility in clustering
-import random
-
-import numpy as np
-
 random.seed(0)
 np.random.seed(0)
 
@@ -140,7 +139,7 @@ def _cluster_ids(
     node_ids: list[str],
     cluster_size: int,
     cache: dict[str, dict],
-    nlp=SpacyExtractor(),
+    nlp: SpacyExtractor | None = None,
     to_cache: bool = True,
 ) -> list[list[str]]:
     """
@@ -193,6 +192,8 @@ def _cluster_ids(
         return _cluster_by_labels(node_ids, labels)
 
     if strategy in ("entity", "entity-normalized"):
+        if nlp is None:
+            nlp = SpacyExtractor()
         texts = _merge_texts(cache, node_ids)
         entity_counts: list[dict[str, int]] = [{} for _ in texts]
         all_entities: set[str] = set()
@@ -312,12 +313,17 @@ def build_tree(
         futures_to_idx = {
             executor.submit(_summarize_leaf_cluster, cluster_ids): idx for idx, cluster_ids in enumerate(leaf_clusters)
         }
-        for future in as_completed(futures_to_idx):
+        for future in tqdm(
+            as_completed(futures_to_idx),
+            total=len(futures_to_idx),
+            desc="Summary tree: leaf clusters",
+            unit="cluster",
+        ):
             idx = futures_to_idx[future]
             leaf_summaries[idx] = future.result()
             completed_leaf += 1
             if completed_leaf % 5 == 0 or completed_leaf == len(leaf_clusters):
-                print(f"Summarized leaf cluster {completed_leaf}/{len(leaf_clusters)}")
+                tqdm.write(f"Summarized leaf cluster {completed_leaf}/{len(leaf_clusters)}")
 
     for i, (cluster_ids, summary) in enumerate(zip(leaf_clusters, leaf_summaries)):
         cache[f"summary_0_{i}"] = {
@@ -352,12 +358,17 @@ def build_tree(
                 executor.submit(_summarize_summary_cluster, cluster_ids): idx
                 for idx, cluster_ids in enumerate(summary_clusters)
             }
-            for future in as_completed(futures_to_idx):
+            for future in tqdm(
+                as_completed(futures_to_idx),
+                total=len(futures_to_idx),
+                desc=f"Summary tree: level {level} clusters",
+                unit="cluster",
+            ):
                 idx = futures_to_idx[future]
                 level_summaries[idx] = future.result()
                 completed_level += 1
                 if completed_level % 5 == 0 or completed_level == len(summary_clusters):
-                    print(f"Summarized level {level} cluster {completed_level}/{len(summary_clusters)}")
+                    tqdm.write(f"Summarized level {level} cluster {completed_level}/{len(summary_clusters)}")
 
         for i, (cluster_ids, summary) in enumerate(zip(summary_clusters, level_summaries)):
             cache[f"summary_{level}_{i}"] = {

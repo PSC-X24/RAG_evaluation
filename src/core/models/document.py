@@ -42,7 +42,7 @@ class Chunk:
         Used for evaluation. Example: ["1.2", "1.3"] for multi-page chunks,
         or ["5.0"] if no page number.
         """
-        if not self.document_id:
+        if self.document_id is None:
             return []
         if self.page_span:
             return [f"{self.document_id}.{page_nb}" for page_nb in sorted(self.page_span)]
