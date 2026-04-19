@@ -55,6 +55,7 @@ class RagDatasetAnswer(RagAnswer):
     answer: str  # answer to the question_id from dataset
     retrieved_chunks: list[str]  # the chunks retrieved from a RAG
     relevant_chunks: list[str] = []  # expected relevant chunks for this question (from dataset)
+    retrieved_chunks_content: list[str] = []  # actual content text of retrieved chunks for LLM evaluation
 
     def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
@@ -63,6 +64,7 @@ class RagDatasetAnswer(RagAnswer):
             "question_id": self.question_id,
             "answer": self.answer,
             "retrieved_chunks": self.retrieved_chunks,
+            "retrieved_chunks_content": self.retrieved_chunks_content,
             "relevant_chunks": self.relevant_chunks,
             "k": self.k,
             "scores": asdict(self.scores) if self.scores else None,
@@ -79,6 +81,7 @@ class RagDatasetAnswer(RagAnswer):
             question_id=data["question_id"],
             answer=data["answer"],
             retrieved_chunks=data["retrieved_chunks"],
+            retrieved_chunks_content=data.get("retrieved_chunks_content", []),  # Handle old format (backward compatible)
             relevant_chunks=data.get("relevant_chunks", []),
             k=data.get("k", None),  # Default to None if k not present
             scores=scores,

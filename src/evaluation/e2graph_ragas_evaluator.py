@@ -406,6 +406,6 @@ class E2GraphRagsEvaluator:
 
         # Merge results back into original items
         for item, result in zip(dataset_items, eval_results):
-            item["ragas_scores"] = result
+            item["e2graph_ragas_scores"] = result
 
         return dataset_items

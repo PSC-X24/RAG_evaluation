@@ -12,6 +12,10 @@ env
 .vscode/
 .cursor/
 .DS_Store
+.github/copilot-instructions.md
+.github/AGENTS.md
+.copilotignore
+config.example.yaml
 
 # Cache directories
 .cache/

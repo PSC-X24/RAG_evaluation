@@ -191,11 +191,14 @@ class RAG:
             # Get answer text
             answer_text = self.inference.infer_from_chunks(question.question, retrieved_chunks)
 
-            # Convert chunks to labels (list of strings like "1.2", "1.3")
+            # Convert chunks to labels (list of strings like "1.2", "1.3") and capture content with 1:1 alignment
             retrieved_chunk_labels = []
+            retrieved_chunk_contents = []
             for chunk in retrieved_chunks:
                 labels = chunk.get_labels()
-                retrieved_chunk_labels.extend(labels)
+                if labels:
+                    retrieved_chunk_labels.append(labels[0])  # One label per chunk (1:1 alignment with content)
+                    retrieved_chunk_contents.append(chunk.get_content())  # Capture actual chunk text
 
             # Create RagDatasetAnswer
             dataset_answer = RagDatasetAnswer(
@@ -203,6 +206,7 @@ class RAG:
                 question_id=question_id,
                 answer=answer_text,
                 retrieved_chunks=retrieved_chunk_labels,
+                retrieved_chunks_content=retrieved_chunk_contents,  # Store content for LLM evaluation
                 relevant_chunks=question.relevant_chunks,
                 k=self.indexer_retriever.top_k,
             )

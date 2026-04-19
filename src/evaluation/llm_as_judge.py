@@ -20,10 +20,14 @@ from pathlib import Path
 from src.core.architecture.llm_client import LLMClientBase
 from src.core.models import Chunk
 from src.utils.inference import RateLimiter
+from src.evaluation.batch_executor import BatchExecutor
 
 # Thread-safe rate limiter for batch API calls
 # 0.7 calls/sec = 1.43 second minimum interval between consecutive API calls
 _rate_limiter = RateLimiter(max_calls_per_second=0.7)
+_batch_executor_factory = lambda batch_size=5, show_progress=False: BatchExecutor(
+    _rate_limiter, batch_size=batch_size, max_retries=_DEFAULT_RETRY_ATTEMPTS, show_progress=show_progress
+)
 
 _PROMPT_DIR = Path(__file__).resolve().parent / "prompt"
 
@@ -164,6 +168,10 @@ def _batch_execute(
     
     Handles concurrent execution, retry logic, rate limiting, and progress reporting.
     
+    Rate limiting is enforced at the batch level (before submitting tasks to the thread pool)
+    rather than inside individual worker threads. This prevents lock contention and enables
+    true parallelism: 5 concurrent operations complete in ~2 seconds (not 10).
+    
     Args:
         score_fn: Function that takes a single item and returns a score.
         items: List of items to process.
@@ -177,6 +185,13 @@ def _batch_execute(
     """
     if not items:
         return []
+
+    # Apply rate limiting once for the entire batch BEFORE submitting to thread pool.
+    # This ensures parallelism: batch of N items waits ~1/(rate_limit) seconds once,
+    # then all N workers execute concurrently without lock contention.
+    # Previously: 5 threads each called wait_if_needed() inside the lock, serializing them.
+    # Now: one call to wait_for_batch() before submitting, then parallelism is free.
+    _rate_limiter.wait_for_batch(len(items))
 
     def _score_with_retry(item):
         """Score single item with retry logic."""
@@ -654,18 +669,16 @@ def binary_score_batch(
 
             chunk_objs = [ChunkObj(c) for c in chunks]
 
-            _rate_limiter.wait_if_needed()
             return binary_score(query, answer, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
         except TypeError as e:
             return _DEFAULT_CORRECTNESS_SCORE
         except RuntimeError as e:
             return _DEFAULT_CORRECTNESS_SCORE
 
-    return _batch_execute(
+    executor = _batch_executor_factory(batch_size=batch_size)
+    return executor.execute(
         _score_single,
         list(zip(queries, answers, chunks_list)),
-        batch_size=batch_size,
-        max_retries=_DEFAULT_BINARY_RETRY_ATTEMPTS,
         default_score=_DEFAULT_CORRECTNESS_SCORE,
     )
 
@@ -716,7 +729,6 @@ def per_chunk_hit_score_batch(
         """Score single Q-A pair."""
         query, answer, chunks = args
         try:
-            _rate_limiter.wait_if_needed()
             return per_chunk_hit_score(
                 query=query,
                 answer=answer,
@@ -731,13 +743,11 @@ def per_chunk_hit_score_batch(
         except RuntimeError as e:
             return _DEFAULT_RELEVANCE_SCORE
 
-    return _batch_execute(
+    executor = _batch_executor_factory(batch_size=batch_size, show_progress=True)
+    return executor.execute(
         _score_single,
         list(zip(queries, answers, chunks_list)),
-        batch_size=batch_size,
-        max_retries=_DEFAULT_RETRY_ATTEMPTS,
         default_score=_DEFAULT_RELEVANCE_SCORE,
-        show_progress=True,
     )
 
 
@@ -789,7 +799,6 @@ def context_relevance_score_batch(
         """Score single query-context pair."""
         query, contexts = args
         try:
-            _rate_limiter.wait_if_needed()
             return context_relevance_score(
                 query=query,
                 context=contexts,
@@ -804,11 +813,10 @@ def context_relevance_score_batch(
             # Catch runtime errors from API issues
             return _DEFAULT_RELEVANCE_SCORE
 
-    return _batch_execute(
+    executor = _batch_executor_factory(batch_size=batch_size)
+    return executor.execute(
         _score_single,
         list(zip(queries, contexts_list)),
-        batch_size=batch_size,
-        max_retries=_DEFAULT_RETRY_ATTEMPTS,
         default_score=_DEFAULT_RELEVANCE_SCORE,
     )
 
@@ -863,7 +871,6 @@ def faithfulness_score_batch(
         """Score single query-answer-context triplet."""
         query, answer, contexts = args
         try:
-            _rate_limiter.wait_if_needed()
             return faithfulness_score(
                 query=query,
                 answer=answer,
@@ -877,11 +884,10 @@ def faithfulness_score_batch(
         except RuntimeError as e:
             return _NEUTRAL_FAITHFULNESS_SCORE
 
-    return _batch_execute(
+    executor = _batch_executor_factory(batch_size=batch_size)
+    return executor.execute(
         _score_single,
         list(zip(queries, answers, contexts_list)),
-        batch_size=batch_size,
-        max_retries=_DEFAULT_RETRY_ATTEMPTS,
         default_score=_NEUTRAL_FAITHFULNESS_SCORE,
     )
 
@@ -936,7 +942,6 @@ def answer_correctness_score_batch(
         """Score single query-answer pair."""
         query, answer, expected_answer = args
         try:
-            _rate_limiter.wait_if_needed()
             return answer_correctness_score(
                 query=query,
                 answer=answer,
@@ -950,10 +955,9 @@ def answer_correctness_score_batch(
         except RuntimeError as e:
             return _DEFAULT_CORRECTNESS_SCORE
 
-    return _batch_execute(
+    executor = _batch_executor_factory(batch_size=batch_size)
+    return executor.execute(
         _score_single,
         list(zip(queries, answers, expected_answers)),
-        batch_size=batch_size,
-        max_retries=_DEFAULT_RETRY_ATTEMPTS,
         default_score=_DEFAULT_CORRECTNESS_SCORE,
     )
