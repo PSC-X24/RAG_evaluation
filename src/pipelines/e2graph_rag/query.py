@@ -182,9 +182,9 @@ class Retriever:
         self.use_bm25_support = use_bm25_support_path_retrieval
         self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
         self.reworked_occurrence_summary_epsilon = kwargs.get("reworked_occurrence_summary_epsilon", 0.2)
-        assert self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1, (
-            "reworked_occurrence_summary_epsilon must be in [0, 1]"
-        )
+        assert (
+            self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1
+        ), "reworked_occurrence_summary_epsilon must be in [0, 1]"
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -680,13 +680,12 @@ class Retriever:
     def format_res(self, res: dict[str, list[str]], query_method_used: str) -> list[Chunk]:
         res_str = []
         for key, chunks in res.items():
-            chunks = self.detect_contiguous_chunks(chunks)
-            for chunk_list in chunks:
-                str_of_list = self.get_contiguous_chunks(chunk_list)
+            for chunk_id in chunks:
+                str_of_list = self.cache_tree[chunk_id]["text"]
                 res_str.append(
                     Chunk(
                         content=str_of_list,
-                        metadata={"entity_key": key, "leaf_ids": chunk_list, "query_method_used": query_method_used},
+                        metadata={"entity_key": key, "leaf_ids": [chunk_id], "query_method_used": query_method_used},
                     )
                 )
         return res_str
@@ -795,7 +794,6 @@ class Retriever:
                 if id in self.index.get(entity, []):
                     filtered_res.setdefault(entity, []).append(id)
         filtered_res = self.merge_keys(filtered_res)
-        print(f"filtered_res: {filtered_res}")
         return filtered_res
 
     def _check_children(self, chunk_id: str, entities: list[str], visited=None) -> int:
@@ -875,9 +873,9 @@ class Retriever:
         # Occurrence-based ranking: score candidates by total query-entity counts.
         assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
         # no duplicates
-        assert len(candidate_chunk_ids) == len(set(candidate_chunk_ids)), (
-            "There should be no duplicate chunk ids in candidate_chunk_ids."
-        )
+        assert len(candidate_chunk_ids) == len(
+            set(candidate_chunk_ids)
+        ), "There should be no duplicate chunk ids in candidate_chunk_ids."
         filtered_res = {}
         filtered_chunk_ids = []
         chunk_count = []
@@ -943,9 +941,9 @@ class Retriever:
         included_ids = set()
         for chunk_ids in filtered_res.values():
             included_ids.update(chunk_ids)
-        assert set(filtered_chunk_ids).issubset(included_ids), (
-            "filtered_res is missing some ids from filtered_chunk_ids."
-        )
+        assert set(filtered_chunk_ids).issubset(
+            included_ids
+        ), "filtered_res is missing some ids from filtered_chunk_ids."
 
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)

@@ -135,6 +135,63 @@ def _merge_texts(cache: dict[str, dict], node_ids: list[str]) -> list[str]:
     return [cache[node_id]["text"] for node_id in node_ids]
 
 
+def _rebalance_oversized_clusters(
+    clusters: list[list[str]],
+    merge_num: int,
+    strategy: str,
+    cache: dict[str, dict],
+) -> list[list[str]]:
+    """Keep cluster sizes under a soft cap by splitting oversized clusters.
+
+    If any cluster exceeds 2 * merge_num, the cluster is split into two parts,
+    preferably using a lightweight KMeans over text embeddings. A WARNING line is
+    printed whenever this splitting happens.
+    """
+    if merge_num <= 0 or not clusters:
+        return clusters
+
+    max_cluster_size = 2 * merge_num
+    oversized_before = [len(cluster) for cluster in clusters if len(cluster) > max_cluster_size]
+    if not oversized_before:
+        return clusters
+
+    print(
+        f"WARNING [clustering:{strategy}] oversized clusters detected "
+        f"(max={max(oversized_before)}, cap={max_cluster_size}). Splitting oversized clusters..."
+    )
+
+    def _split_cluster(cluster_ids: list[str]) -> tuple[list[str], list[str]]:
+        if len(cluster_ids) < 2:
+            return cluster_ids, []
+
+        mid = len(cluster_ids) // 2
+        return cluster_ids[:mid], cluster_ids[mid:]
+
+    split_count = 0
+    idx = 0
+    while idx < len(clusters):
+        cluster = clusters[idx]
+        if len(cluster) <= max_cluster_size:
+            idx += 1
+            continue
+
+        left, right = _split_cluster(cluster)
+        if not right:
+            idx += 1
+            continue
+
+        clusters[idx] = left
+        clusters.append(right)
+        split_count += 1
+
+    max_after = max(len(cluster) for cluster in clusters)
+    print(
+        f"WARNING [clustering:{strategy}] split {split_count} oversized clusters across {len(clusters)} clusters; "
+        f"new max size={max_after}."
+    )
+    return clusters
+
+
 def _cluster_ids(
     strategy: str,
     node_ids: list[str],
@@ -176,7 +233,8 @@ def _cluster_ids(
         if strategy == "k-means":
             model = KMeans(n_clusters=k, random_state=0, n_init="auto")
             labels = model.fit_predict(embeddings)
-            return _cluster_by_labels(node_ids, labels)
+            clusters = _cluster_by_labels(node_ids, labels)
+            return _rebalance_oversized_clusters(clusters, cluster_size, strategy, cache)
 
         # k-means-constrained to enforce cluster_size
         from k_means_constrained import KMeansConstrained
@@ -190,7 +248,8 @@ def _cluster_ids(
             random_state=0,
         )
         labels = model.fit_predict(embeddings)
-        return _cluster_by_labels(node_ids, labels)
+        clusters = _cluster_by_labels(node_ids, labels)
+        return _rebalance_oversized_clusters(clusters, cluster_size, strategy, cache)
 
     if strategy in ("entity", "entity-normalized"):
         texts = _merge_texts(cache, node_ids)
@@ -215,9 +274,9 @@ def _cluster_ids(
                     print(f"Processing text {processed}/{len(texts)}...")
         print("Appearance counts computed.")
         if not all_entities:
-            return _cluster_ids(
-                "k-means", node_ids, cluster_size, cache
-            )  # Fallback to k-means clustering if no entities found.
+            raise ValueError(
+                "No entities found in any text. Cannot cluster by entity. Consider using 'k-means' strategy instead."
+            )
 
         entities = sorted(all_entities)
         doc_lengths = [sum(counts.values()) for counts in entity_counts]
@@ -228,7 +287,8 @@ def _cluster_ids(
         # BM25 matrix: rows are chunks, columns are entities.
         bm25_matrix: list[list[float]] = []
         for doc_idx, counts in enumerate(entity_counts):
-            print(f"Computing BM25 for document {doc_idx + 1}/{n_docs} with {len(counts)} entities...")
+            if doc_idx % 10 == 0 or doc_idx == len(entity_counts) - 1:
+                print(f"Computing BM25 for document {doc_idx + 1}/{n_docs} with {len(counts)} entities...")
             dl = doc_lengths[doc_idx] if doc_lengths else 0.0
             row: list[float] = []
             for entity in entities:
@@ -260,7 +320,9 @@ def _cluster_ids(
         k = min(len(node_ids), max(2, math.ceil(len(node_ids) / cluster_size)))
         model = KMeans(n_clusters=k, random_state=0, n_init="auto")
         labels = model.fit_predict(bm25_vectors)
-        return _cluster_by_labels(node_ids, labels)
+        clusters = _cluster_by_labels(node_ids, labels)
+        return _rebalance_oversized_clusters(clusters, cluster_size, strategy, cache)
+
     raise ValueError(f"Unknown clustering strategy: {strategy}")
 
 
