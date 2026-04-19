@@ -122,6 +122,7 @@ from itertools import combinations
 import faiss
 import networkx as nx
 import numpy as np
+from tqdm import tqdm
 from transformers import AutoTokenizer
 
 from src.components.embedding.embedding_client import get_embedder
@@ -286,21 +287,24 @@ class Retriever:
                     return faiss.read_index(cache_path)
                 except Exception as e:
                     print(f"Failed to load FAISS index cache: {e}; rebuilding.")
-        print("Building FAISS index over the collapsed tree...")
+        tqdm.write("Building FAISS index over the collapsed tree...")
         docs = self.collapse_tree
-        doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document")
-        # print("doc_embeds examples", doc_embeds[0:5][0:5])
-        # print("doc_embeds shape", doc_embeds.shape)
-        vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
-        vector_database.add(doc_embeds)  # type: ignore
+        with tqdm(total=2, desc="FAISS index", unit="step", leave=False) as faiss_bar:
+            doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document")
+            faiss_bar.update(1)
+            faiss_bar.set_postfix_str("encode done")
+            vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
+            vector_database.add(doc_embeds)  # type: ignore
+            faiss_bar.update(1)
+            faiss_bar.set_postfix_str("index built")
         if cache_path:
             assert self.cache_folder
-            print("Saving FAISS index to cache...")
+            tqdm.write("Saving FAISS index to cache...")
             os.makedirs(self.cache_folder, exist_ok=True)
             try:
                 faiss.write_index(vector_database, cache_path)
             except Exception as e:
-                print(f"Failed to write FAISS index cache: {e}")
+                tqdm.write(f"Failed to write FAISS index cache: {e}")
         return vector_database
 
     def index_mapping(self, entities: list):

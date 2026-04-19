@@ -14,24 +14,11 @@ from src.pipelines.dense_rag import DenseRAG
 def run_smoke_test(dataset_name: str, questions_to_run: int, top_k: int) -> None:
     """Run a minimal end-to-end DenseRAG test on a dataset."""
     dataset = load_dataset(dataset_name)
-    if dataset is None:
-        raise ValueError(f"Failed to load dataset: {dataset_name}")
-
-    documents = load_documents_from_dataset(
-        dataset_name=dataset_name,
-        refresh_cache=False,
-        reference_resolver=None,
-        proposition_extractor=None,
-        use_legacy_pdf_parser=False,
-        verbose=True,
-    )
-    if not documents:
-        raise ValueError(f"No documents loaded for dataset: {dataset_name}")
 
     rag = DenseRAG(top_k=top_k)
-    rag.initialize_from_documents(documents)
+    rag.initialize_from_dataset(dataset)
 
-    sampled_questions = dataset.sample_question(k=questions_to_run)
+    sampled_questions = dataset.sample_question(m=questions_to_run)
     answers = {}
     for question in sampled_questions:
         retrieved_chunks = rag.retrieved_chunks_for_prompt(question.question, top_k=top_k)

@@ -68,6 +68,7 @@ import networkx as nx
 # import nltk
 import spacy
 import torch
+from tqdm import tqdm
 from transformers import AutoTokenizer, pipeline
 
 # Get logger for this module
@@ -232,6 +233,7 @@ class BERTExtractor(Extractor):
                 tokenizer=self.ner_model_name,
                 device=0 if torch.cuda.is_available() else -1,
                 grouped_entities=True,
+                use_fast=True,
             )
             logger.info(f"BERT NER model '{self.ner_model_name}' loaded successfully.")
 
@@ -242,6 +244,7 @@ class BERTExtractor(Extractor):
                 tokenizer=self.pos_model_name,
                 device=0 if torch.cuda.is_available() else -1,
                 aggregation_strategy="simple",  # Groups sub-tokens (e.g., 'engineer', '##ing')
+                use_fast=True,
             )
             logger.info(f"BERT POS model '{self.pos_model_name}' loaded successfully.")
 
@@ -423,16 +426,31 @@ def extract_graph(
         workers = _resolve_extraction_workers(len(text), max_workers)
 
         if workers == 1:
-            iterator = ((_extract_single_chunk(i, chunk, nlp)) for i, chunk in enumerate(text))
+            iterator = (
+                _extract_single_chunk(i, chunk, nlp)
+                for i, chunk in tqdm(
+                    list(enumerate(text)),
+                    desc=f"Entity extraction ({nlp.method})",
+                    unit="chunk",
+                )
+            )
         else:
-            print(f"Extracting {len(text)} chunks with {workers} workers using method {nlp.method}...")
+            tqdm.write(f"Extracting {len(text)} chunks with {workers} workers using method {nlp.method}...")
             with ThreadPoolExecutor(max_workers=workers) as executor:
                 futures = [executor.submit(_extract_single_chunk, i, chunk, nlp) for i, chunk in enumerate(text)]
-                iterator = (future.result() for future in as_completed(futures))
+                iterator = (
+                    future.result()
+                    for future in tqdm(
+                        as_completed(futures),
+                        total=len(futures),
+                        desc=f"Entity extraction ({nlp.method})",
+                        unit="chunk",
+                    )
+                )
 
         for i, naive_result in iterator:
-            if i % 50 == 1:
-                print(f"Now extracting chunk {i}/{len(text)} with method {nlp.method}...")
+            if workers == 1 and i % 50 == 1:
+                tqdm.write(f"Now extracting chunk {i}/{len(text)} with method {nlp.method}...")
             # not merge the entities.
             appearance_count[f"leaf_{i}"] = naive_result["appearance_count"]
 

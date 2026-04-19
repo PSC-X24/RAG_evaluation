@@ -49,6 +49,7 @@ class BaselineChunker(Chunker):
         document_id: int | None = None,
         document_title: str | None = None,
         page_span: list[int] | None = None,
+        page_boundaries: list[tuple[int, int, int]] | None = None,
     ) -> list[TextChunk]:
         """Chunk text into fixed-size TextChunk objects.
 
@@ -73,16 +74,44 @@ class BaselineChunker(Chunker):
                 chunk_meta["offset_start"] = i
                 chunk_meta["offset_end"] = i + len(part)
                 chunk_meta["overlap"] = self.overlap_size  # for evaluation purposes
+                chunk_page_span = page_span
+                if chunk_page_span is None and page_boundaries:
+                    chunk_end = i + len(part)
+                    chunk_page_span = self._pages_for_char_span(i, chunk_end, page_boundaries)
                 chunks.append(
                     TextChunk(
                         content=part,
                         metadata=chunk_meta,
                         document_id=document_id,
                         document_title=document_title,
-                        page_span=page_span,
+                        page_span=chunk_page_span,
                     )
                 )
         return chunks
+
+    @staticmethod
+    def _pages_for_char_span(
+        span_start: int,
+        span_end: int,
+        page_boundaries: list[tuple[int, int, int]],
+    ) -> list[int]:
+        """Return page numbers intersecting [span_start, span_end)."""
+        pages: list[int] = []
+        for page_start, page_end, page_number in page_boundaries:
+            if span_start < page_end and page_start < span_end:
+                pages.append(page_number)
+        return pages
+
+    @staticmethod
+    def _build_page_boundaries(pages_content: list[str]) -> list[tuple[int, int, int]]:
+        """Build (start, end, page_number) boundaries for concatenated pages text."""
+        boundaries: list[tuple[int, int, int]] = []
+        cursor = 0
+        for page_number, page_text in enumerate(pages_content, start=1):
+            page_len = len(page_text)
+            boundaries.append((cursor, cursor + page_len, page_number))
+            cursor += page_len
+        return boundaries
 
     def _chunk_datafile(self, data_file: SourceDocument) -> ChunkedDocument:
         """Chunk a single SourceDocument into a ChunkedDocument.
@@ -114,15 +143,21 @@ class BaselineChunker(Chunker):
                     )
                     chunks.extend(page_chunks)
             else:
-                # Chunk full content (optionally concatenating pages if page breaks are disabled)
+                # Chunk full content while keeping page-span labels when pages are available.
                 content = data_file.complete_content
-                if not content and data_file.pages_content:
+                page_boundaries: list[tuple[int, int, int]] | None = None
+                if data_file.pages_content:
+                    # Use the exact pages concatenation so character offsets and page boundaries align.
+                    content = "".join(data_file.pages_content).strip()
+                    page_boundaries = self._build_page_boundaries(data_file.pages_content)
+                elif not content:
                     content = "\n\n".join(data_file.pages_content)
                 content_chunks = self._chunk_text(
                     content,
                     base_meta,
                     document_id=data_file.id,
                     document_title=data_file.title,
+                    page_boundaries=page_boundaries,
                 )
                 chunks.extend(content_chunks)
         else:

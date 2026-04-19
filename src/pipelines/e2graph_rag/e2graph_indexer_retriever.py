@@ -6,6 +6,7 @@ from typing import Any
 
 import matplotlib.pyplot as plt
 import networkx as nx
+from tqdm import tqdm
 from transformers import AutoTokenizer, Pipeline
 
 from src.components.augmentation.propositions import PropositionExtractor
@@ -73,9 +74,11 @@ class EntityGraph(Database):
         self,
         text_chunks: list[str],
         cache_folder: str,
-        nlp=SpacyExtractor(),
+        nlp: SpacyExtractor | None = None,
         use_cache: bool = False,
     ):
+        if nlp is None:
+            nlp = SpacyExtractor()
         (G, index, appearance_count), execution_time = extract_graph(
             text=text_chunks, nlp=nlp, cache_folder=cache_folder, use_cache=use_cache
         )
@@ -95,12 +98,12 @@ class EntityGraph(Database):
 class E2GraphDatabase(Database):
     """Combine all the databases needed for E2graph IndexerRetriever."""
 
-    def __init__(self, cache_folder: str, nlp=SpacyExtractor()):
+    def __init__(self, cache_folder: str, nlp: SpacyExtractor | None = None):
         self.summary_tree = SummaryTree()
         self.entity_graph = EntityGraph()
         self.entity_to_leaf = {}
         self.leaf_to_entity = {}
-        self.nlp = nlp
+        self.nlp = nlp if nlp is not None else SpacyExtractor()
         self.cache_folder = cache_folder
 
     def build_database(
@@ -113,19 +116,24 @@ class E2GraphDatabase(Database):
         strategy: str,
         use_cache=False,
     ):
-        self.summary_tree.build_summary_tree(
-            text_chunks,
-            llm,
-            tokenizer,
-            overlap,
-            merge_num,
-            strategy=strategy,
-            recycle_cache=use_cache,
-            cache_folder=self.cache_folder,
-        )
-        print("Summary tree built. Now building entity graph...")
-        self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
-        print("Entity graph built.")
+        with tqdm(total=2, desc="E2Graph database", unit="stage") as stage_bar:
+            self.summary_tree.build_summary_tree(
+                text_chunks,
+                llm,
+                tokenizer,
+                overlap,
+                merge_num,
+                strategy=strategy,
+                recycle_cache=use_cache,
+                cache_folder=self.cache_folder,
+            )
+            stage_bar.set_postfix_str("summary tree done")
+            stage_bar.update(1)
+            tqdm.write("Summary tree built. Now building entity graph...")
+            self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
+            stage_bar.set_postfix_str("entity graph done")
+            stage_bar.update(1)
+        tqdm.write("Entity graph built.")
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
 
@@ -208,6 +216,8 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
         # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
         self._leaf_to_parent: dict[str, str] = {}
+        # "leaf_i" -> source chunk metadata to preserve labels in retrieval output.
+        self._leaf_to_chunk_info: dict[str, dict[str, Any]] = {}
 
     def print_database(self):
         """Print the database."""
@@ -261,6 +271,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         if self.proposition_extractor is not None:
             overlap = 0  # No overlap if propositions
             self._leaf_to_parent.clear()
+            self._leaf_to_chunk_info.clear()
             proposition_chunks: list[Chunk] = []
             leaf_index = 0
 
@@ -275,13 +286,28 @@ class E2GraphIndexerRetriever(IndexerRetriever):
 
                 props = self.proposition_extractor.chunk_to_propositions_with_entities(chunk, entities)
                 for prop in props:
-                    self._leaf_to_parent[f"leaf_{leaf_index}"] = chunk.content
+                    leaf_id = f"leaf_{leaf_index}"
+                    self._leaf_to_parent[leaf_id] = chunk.content
+                    self._leaf_to_chunk_info[leaf_id] = {
+                        "document_id": chunk.document_id,
+                        "document_title": chunk.document_title,
+                        "page_span": chunk.page_span,
+                    }
                     leaf_index += 1
                     proposition_chunks.append(prop)
 
             chunks_to_index = proposition_chunks
         else:
             chunks_to_index = chunks
+            self._leaf_to_parent.clear()
+            self._leaf_to_chunk_info = {
+                f"leaf_{idx}": {
+                    "document_id": chunk.document_id,
+                    "document_title": chunk.document_title,
+                    "page_span": chunk.page_span,
+                }
+                for idx, chunk in enumerate(chunks_to_index)
+            }
 
         self.use_cache = authorize_cache_recycling
 
@@ -313,7 +339,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         - Multiple propositions sharing the same parent → deduplicated to one chunk.
         - ``_leaf_to_parent`` empty (normal mode) → chunks returned unchanged.
         """
-        if not self._leaf_to_parent:
+        if not self._leaf_to_parent and not self._leaf_to_chunk_info:
             return chunks
 
         expanded: list[Chunk] = []
@@ -322,15 +348,35 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         for chunk in chunks:
             leaf_ids: list[str] = chunk.metadata.get("leaf_ids", [])
             parent_text: str | None = None
+            merged_page_span: list[int] = []
+            document_id: int | None = None
+            document_title: str | None = None
             for lid in leaf_ids:
                 parent_text = self._leaf_to_parent.get(lid)
-                if parent_text is not None:
+                leaf_info = self._leaf_to_chunk_info.get(lid)
+                if leaf_info:
+                    if document_id is None:
+                        document_id = leaf_info.get("document_id")
+                    if document_title is None:
+                        document_title = leaf_info.get("document_title")
+                    page_span = leaf_info.get("page_span") or []
+                    merged_page_span.extend(page_span)
+                if parent_text is not None and not self._leaf_to_chunk_info:
                     break
+            normalized_page_span = sorted(set(merged_page_span)) if merged_page_span else None
 
             if parent_text is None:
                 if chunk.content not in seen:
                     seen.add(chunk.content)
-                    expanded.append(chunk)
+                    expanded.append(
+                        Chunk(
+                            content=chunk.content,
+                            metadata=chunk.metadata,
+                            document_id=document_id if document_id is not None else chunk.document_id,
+                            document_title=document_title if document_title is not None else chunk.document_title,
+                            page_span=normalized_page_span if normalized_page_span is not None else chunk.page_span,
+                        )
+                    )
             else:
                 if parent_text in seen:
                     continue
@@ -339,9 +385,9 @@ class E2GraphIndexerRetriever(IndexerRetriever):
                     Chunk(
                         content=parent_text,
                         metadata={k: v for k, v in chunk.metadata.items() if k not in ("parent_content", "leaf_ids")},
-                        document_id=chunk.document_id,
-                        document_title=chunk.document_title,
-                        page_span=chunk.page_span,
+                        document_id=document_id if document_id is not None else chunk.document_id,
+                        document_title=document_title if document_title is not None else chunk.document_title,
+                        page_span=normalized_page_span if normalized_page_span is not None else chunk.page_span,
                     )
                 )
 

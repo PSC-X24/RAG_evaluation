@@ -133,7 +133,7 @@ def _build_dataset_answers(
     rag = DenseRAG(top_k=top_k)
     rag.initialize_from_documents(documents)
 
-    sampled_questions = dataset_obj.sample_question(k=questions_to_run)
+    sampled_questions = dataset_obj.sample_question(m=questions_to_run)
     answers: dict[str, RagDatasetAnswer] = {}
     for question in sampled_questions:
         retrieved_chunks = rag.retrieved_chunks_for_prompt(question.question, top_k=top_k)

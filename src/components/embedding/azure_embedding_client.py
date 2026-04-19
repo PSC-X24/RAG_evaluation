@@ -9,22 +9,32 @@ import random
 from time import sleep, time
 
 import requests
+
 from src.core.architecture.embedding import EmbeddingClientBase
 
 
 class AzureCohereEmbedding(EmbeddingClientBase):
     """Minimal Azure Cohere embedding client with retries and cache."""
 
-    def __init__(self, *, endpoint: str, api_key: str, model: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        endpoint: str,
+        api_key: str,
+        model: str | None = None,
+        verbose: bool = False,
+    ) -> None:
         self._endpoint = endpoint
         self._api_key = api_key
         self._model = model
+        self._verbose = verbose
         timeout_env = os.getenv("EMBEDDING_HTTP_TIMEOUT_SECONDS")
         self._request_timeout_s = float(timeout_env) if timeout_env else 20.0
         self._cache_dir = os.getenv("EMBEDDING_CACHE_DIR") or self._default_cache_dir()
         self._cache_shards: dict[str, dict[str, list[float]]] = {}
         self._cache_loaded: set[str] = set()
-        print("Initialized AzureCohereEmbedding with endpoint:", endpoint)
+        if self._verbose:
+            print("Initialized AzureCohereEmbedding with endpoint:", endpoint)
 
     def embed(self, text: str, input_type: str = "search_query") -> list[float]:
         return self.embed_batch([text], batch_size=1, input_type=input_type)[0]
@@ -44,7 +54,7 @@ class AzureCohereEmbedding(EmbeddingClientBase):
         for i in range(0, len(texts), batch_size):
             batch = texts[i : i + batch_size]
             batch_index = i // batch_size + 1
-            if len(texts) > 1:
+            if self._verbose and len(texts) > 1:
                 bar_width = 20
                 filled = int(bar_width * batch_index / total_batches)
                 bar = "[" + "=" * filled + " " * (bar_width - filled) + "]"
@@ -73,12 +83,14 @@ class AzureCohereEmbedding(EmbeddingClientBase):
                         for offset, emb in zip(missing_indices, fresh_embeddings, strict=False):
                             cached[offset] = emb
                         self._cache_flush(missing_texts, normalized_input_type)
-                        print(
-                            f"Batch in {time() - timer:.2f} with {len(missing_texts)}/{len(batch)} missing texts",
-                            end=" ",
-                        )
+                        if self._verbose:
+                            print(
+                                f"Batch in {time() - timer:.2f} with {len(missing_texts)}/{len(batch)} missing texts",
+                                end=" ",
+                            )
                     else:
-                        print("Batch fully cached", end=" ")
+                        if self._verbose:
+                            print("Batch fully cached", end=" ")
 
                     resolved_batch: list[list[float]] = []
                     for emb in cached:
@@ -97,7 +109,7 @@ class AzureCohereEmbedding(EmbeddingClientBase):
             if last_exc is not None:
                 raise last_exc
 
-        if len(texts) > 1:
+        if self._verbose and len(texts) > 1:
             print()
         return all_embeddings
 
