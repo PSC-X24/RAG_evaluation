@@ -78,8 +78,7 @@ Methods (input -> output):
 
     format_res(res: dict[str, list[str]]) -> list[Chunk]
         Converts the internal dict representation into a list of Chunk
-        objects (content + metadata).  Calls detect_contiguous_chunks and
-        get_contiguous_chunks internally.
+        objects (content + metadata), emitting one Chunk per retrieved id.
 
     -- Filtering / ranking --
 
@@ -359,7 +358,10 @@ class Retriever:
 
         for leaf_id in leaf_ids:
             counts = self.appearance_count.get(leaf_id, {})
-            if not counts:
+            if not isinstance(counts, dict) or not counts:
+                print(
+                    f"Warning: appearance_count for {leaf_id} is not a valid dict with counts in _compute_bm25_stats. Skipping."
+                )
                 continue
             length = sum(counts.values())
             doc_lengths.append(length)
@@ -743,7 +745,8 @@ class Retriever:
         return res
 
     def _count_chunks(self, res: dict[str, list[str]]) -> int:
-        # count the chunks.
+        # count the chunks. now that we separate leaves; not really relevant, but oh
+        return len(res.values())
         count = 0
         for chunk_ids in res.values():
             count += len(chunk_ids)
@@ -948,6 +951,10 @@ class Retriever:
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)
         # print(f"chunks kept after occurrence ranking: {filtered_res}")
+        if len(filtered_res) < top_k:
+            print(
+                f"Warning: occurrence_ranking returned fewer than top_k chunks after filtering; returned {len(filtered_res)} chunks for top_k={top_k}."
+            )
         return filtered_res
 
     def query(self, query, **kwargs):
@@ -1057,7 +1064,7 @@ class Retriever:
                 )
             # retrieve the top 2 k chunks.
             _, candidate_chunks_indexs = self.faiss_query(
-                query, top_k=top_k * 2 - chunk_count
+                query, top_k=top_k * 2
             )  # 2*top_k - chunk_count because we might remove up to chunk_count chunks to avoid duplicates
             candidate_chunks_indexs = candidate_chunks_indexs[0]
             candidate_chunk_ids = [self.collapse_tree_ids[i] for i in candidate_chunks_indexs]
