@@ -58,46 +58,123 @@ def _parse_yes_no(text: str) -> float | None:
 
 
 def _parse_yes_no_list(text: str, expected_count: int) -> list[float] | None:
-    """Return list of 1.0/0.0 for YES/NO entries or None if invalid.
+    """Return per-chunk 1.0/0.0 scores or None if invalid.
 
-    Accepts either numbered lines ("1: YES") or a JSON array of strings.
+    Primary expected schema:
+    {"results": [{"reasoning": "...", "score": 0|1}, ...]}
+
+    Also accepts a top-level JSON list with the same item shape, and keeps
+    backward compatibility with the historical numbered YES/NO text format.
     """
     cleaned = text.strip()
     if not cleaned:
         return None
 
-    if cleaned.startswith("["):
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\\s*```$", "", cleaned)
+
+    def _coerce_score(raw_score: object) -> float | None:
+        if isinstance(raw_score, bool):
+            return None
+        if isinstance(raw_score, (int, float)) and raw_score in (0, 1):
+            return float(raw_score)
+        if isinstance(raw_score, str):
+            raw_cleaned = raw_score.strip()
+            if raw_cleaned in ("0", "1"):
+                return float(raw_cleaned)
+            yn_score = _parse_yes_no(raw_cleaned)
+            if yn_score is not None:
+                return yn_score
+        return None
+
+    def _parse_json_entries(data: object) -> list[float] | None:
+        if isinstance(data, dict):
+            list_candidates = [
+                data.get("results"),
+                data.get("chunks"),
+                data.get("evaluations"),
+                data.get("items"),
+                data.get("scores"),
+            ]
+            entries = next((c for c in list_candidates if isinstance(c, list)), None)
+        elif isinstance(data, list):
+            entries = data
+        else:
+            entries = None
+
+        if not isinstance(entries, list) or expected_count != len(entries):
+            return None
+
+        scores: list[float] = []
+        for item in entries:
+            if isinstance(item, dict):
+                raw_score = (
+                    item.get("score")
+                    if "score" in item
+                    else item.get("relevance")
+                    if "relevance" in item
+                    else item.get("label")
+                    if "label" in item
+                    else item.get("value")
+                )
+            else:
+                raw_score = item
+
+            parsed = _coerce_score(raw_score)
+            if parsed is None:
+                return None
+            scores.append(parsed)
+
+        return scores
+
+    if cleaned.startswith("{") or cleaned.startswith("["):
         try:
             data = json.loads(cleaned)
         except json.JSONDecodeError:
-            return None
-        if not isinstance(data, list) or expected_count != len(data):
-            return None
-        scores: list[float] = []
-        for item in data:
-            if not isinstance(item, str):
-                return None
-            score = _parse_yes_no(item)
-            if score is None:
-                return None
-            scores.append(score)
-        return scores
+            data = None
 
+        if data is not None:
+            parsed = _parse_json_entries(data)
+            if parsed is not None:
+                return parsed
+
+    # If extra prose surrounds JSON, extract the largest JSON-looking fragment.
+    json_fragment_match = re.search(r"\{[\s\S]*\}|\[[\s\S]*\]", cleaned)
+    if json_fragment_match:
+        fragment = json_fragment_match.group(0)
+        try:
+            fragment_data = json.loads(fragment)
+        except json.JSONDecodeError:
+            fragment_data = None
+        if fragment_data is not None:
+            parsed = _parse_json_entries(fragment_data)
+            if parsed is not None:
+                return parsed
+
+    # Backward-compatible fallback for historical numbered YES/NO format.
     lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
     scores: list[float] = []
     for line in lines:
         match = re.match(r"^(\d+)\s*[:\.)-]\s*(YES|NO)\b", line, flags=re.IGNORECASE)
         if not match:
-            return None
+            break
         score = _parse_yes_no(match.group(2))
         if score is None:
-            return None
+            break
         scores.append(score)
 
-    if expected_count != len(scores):
-        print(f"WARNING: Expected {expected_count} chunks to grade but found {len(scores)}. Returning None.")
-        return None
-    return scores
+    if expected_count == len(scores):
+        return scores
+
+    # Last-resort fallback: count YES/NO tokens in order.
+    yn_tokens = re.findall(r"\b(YES|NO)\b", cleaned, flags=re.IGNORECASE)
+    if len(yn_tokens) == expected_count:
+        token_scores = [1.0 if tok.upper() == "YES" else 0.0 for tok in yn_tokens]
+        return token_scores
+
+    print(f"WARNING: Expected {expected_count} chunk scores but could not parse model output.")
+    return None
 
 
 def _format_chunks_text(chunks: list[str]) -> str:
@@ -213,8 +290,9 @@ def per_chunk_hit_score(
 ) -> float:
     """Judge per-chunk relevance and return the average YES ratio.
 
-    The LLM must answer YES/NO for each chunk, in order, in a single call.
-    The returned score is the fraction of YES answers (0.0 to 1.0).
+    The LLM should return one JSON score per chunk in order, where each score is
+    1 (relevant/supporting) or 0 (irrelevant). The returned score is the
+    fraction of relevant chunks (0.0 to 1.0).
     """
     if not use_llm:
         raise ValueError("use_llm must be True for per_chunk_hit_score")
@@ -247,13 +325,18 @@ def per_chunk_hit_score(
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:
-        return 0.0
+        raise ValueError("Judge returned empty response for per_chunk_hit_score")
     scores = _parse_yes_no_list(str(raw), expected_count=len(chunks))
     if scores is None:
-        return 0.0
+        raw_preview = str(raw).replace("\n", " ")[:240]
+        raise ValueError(f"Failed to parse per-chunk response. Raw preview: {raw_preview}")
+    if top_k <= 0:
+        raise ValueError(f"top_k must be > 0, got {top_k}")
     if len(scores) != top_k:
-        print(f"JUDGE WARNING: Received {len(scores)} scores but expected top_k:{top_k}.")
-    return sum(scores) / top_k if scores else 0.0
+        raise ValueError(
+            f"Received {len(scores)} scores but expected top_k={top_k}. Judge had {len(chunks)} chunks to evaluate."
+        )
+    return sum(scores) / top_k
 
 
 def binary_score_batch(
@@ -332,7 +415,6 @@ def binary_score_batch(
 
         chunk_objs = [make_chunk_obj(c) for c in chunks]
         max_retries = 5
-        last_error = None
 
         for attempt in range(1, max_retries + 1):
             try:
@@ -342,7 +424,6 @@ def binary_score_batch(
                 score = binary_score(q, a, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
                 return score
             except Exception as e:
-                last_error = e
                 if attempt < max_retries:
                     warnings.warn(
                         f"Error scoring Q-A pair (attempt {attempt}/{max_retries}): {e}. Retrying...",
@@ -357,6 +438,7 @@ def binary_score_batch(
 
     all_scores: list[float] = [0.0] * len(queries)
     futures_to_indices: dict = {}
+    failures: list[tuple[int, str]] = []
 
     # Launch concurrent API calls with ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=batch_size) as executor:
@@ -371,13 +453,12 @@ def binary_score_batch(
                 idx = futures_to_indices[future]
                 all_scores[idx] = score
             except Exception as e:
-                warnings.warn(
-                    f"Future resolution failed: {e}. Returning 0.0.",
-                    UserWarning,
-                    stacklevel=2,
-                )
                 idx = futures_to_indices[future]
-                all_scores[idx] = 0.0
+                failures.append((idx, str(e)))
+
+    if failures:
+        failure_summary = "; ".join(f"index {idx}: {msg}" for idx, msg in failures)
+        raise RuntimeError(f"binary_score_batch failed for {len(failures)} item(s): {failure_summary}")
 
     return all_scores
 
@@ -431,7 +512,6 @@ def per_chunk_hit_score_batch(
         Retries up to 5 times on failure. If all attempts fail, raises the exception.
         """
         max_retries = 5
-        last_error = None
 
         for attempt in range(1, max_retries + 1):
             try:
@@ -450,7 +530,6 @@ def per_chunk_hit_score_batch(
                 )
                 return score
             except Exception as e:
-                last_error = e
                 if attempt < max_retries:
                     print(f"Error scoring Q-A pair (attempt {attempt}/{max_retries}): {e}. Retrying...")
                     # Small backoff before retry
@@ -461,6 +540,7 @@ def per_chunk_hit_score_batch(
 
     all_scores: list[float] = [0.0] * len(queries)
     futures_to_indices: dict = {}
+    failures: list[tuple[int, str]] = []
     total = len(queries)
     completed = 0
 
@@ -484,9 +564,8 @@ def per_chunk_hit_score_batch(
                 idx = futures_to_indices[future]
                 all_scores[idx] = score
             except Exception as e:
-                print(f"Future resolution failed: {e}. Returning 0.0.", UserWarning)
                 idx = futures_to_indices[future]
-                all_scores[idx] = 0.0
+                failures.append((idx, str(e)))
 
             completed += 1
             sys.stdout.write("\r" + _render_progress(completed, total))
@@ -495,5 +574,9 @@ def per_chunk_hit_score_batch(
     if total:
         sys.stdout.write("\n")
         sys.stdout.flush()
+
+    if failures:
+        failure_summary = "; ".join(f"index {idx}: {msg}" for idx, msg in failures)
+        raise RuntimeError(f"per_chunk_hit_score_batch failed for {len(failures)} item(s): {failure_summary}")
 
     return all_scores
