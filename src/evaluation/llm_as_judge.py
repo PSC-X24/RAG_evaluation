@@ -27,7 +27,7 @@ from typing import Optional
 
 from src.core.architecture.llm_client import LLMClientBase
 from src.core.models import Chunk
-from src.utils.inference import RateLimiter, AdaptiveRateLimiter, get_global_coordinator, RateLimitCoordinator
+from src.utils.inference import RateLimiter
 from src.evaluation.batch_executor import BatchExecutor, _DEFAULT_BATCH_SIZE, _DEFAULT_RETRY_ATTEMPTS
 from src.evaluation.llm_parsing_utils import (
     parse_yes_no,
@@ -41,31 +41,7 @@ logger = logging.getLogger(__name__)
 
 # Thread-safe rate limiter for batch API calls
 # 0.7 calls/sec = 1.43 second minimum interval between consecutive API calls
-_rate_limiter = AdaptiveRateLimiter(max_calls_per_second=0.7)
-
-# Global coordinator (lazy initialization to avoid test pollution)
-_coordinator: Optional["RateLimitCoordinator"] = None
-_coordinator_lock = threading.Lock()  # Protect lazy initialization
-_evaluator_id = "llm_as_judge"
-
-
-def _get_coordinator() -> "RateLimitCoordinator":
-    """Get or create global coordinator (lazy initialization, thread-safe).
-    
-    Defers registration to first use to avoid test pollution and global state
-    at import time. Uses double-checked locking pattern to ensure single
-    coordinator instance across concurrent threads.
-    
-    Returns:
-        Singleton RateLimitCoordinator instance with llm_as_judge registered.
-    """
-    global _coordinator
-    if _coordinator is None:
-        with _coordinator_lock:
-            if _coordinator is None:
-                _coordinator = get_global_coordinator(global_max_calls_per_second=2.0, debug=False)
-                _coordinator.register_evaluator(_evaluator_id)
-    return _coordinator
+_rate_limiter = RateLimiter(max_calls_per_second=0.7)
 
 
 # Batch executor factory with optional rate limiter (defaults to global for backward compatibility)
@@ -91,14 +67,13 @@ def _batch_executor_factory(
     limiter = rate_limiter if rate_limiter is not None else _rate_limiter
     if not isinstance(limiter, RateLimiter):
         raise TypeError(f"rate_limiter must be RateLimiter or None, got {type(limiter).__name__}")
-    coordinator = _get_coordinator()  # Lazy initialization on first use
+    # Adaptive tuning disabled: coordinator would receive batch-level latency but rate limiter
+    # interprets it as per-call latency, causing inverted efficiency calculations. See audit.
     return BatchExecutor(
         limiter,
         batch_size=batch_size,
         max_retries=_DEFAULT_RETRY_ATTEMPTS,
         show_progress=show_progress,
-        coordinator=coordinator,
-        evaluator_id=_evaluator_id,
     )
 
 _PROMPT_DIR = Path(__file__).resolve().parent / "prompt"
@@ -426,9 +401,8 @@ def context_relevance_score(
         f"Is the retrieved context relevant to answering the query? Respond YES or NO."
     )
     messages = build_messages(CONTEXT_RELEVANCE_SYSTEM, user_content)
-    
-    # Apply rate limiting before API call
-    _rate_limiter.wait_if_needed()
+    # Rate limiting handled at batch level by batch executor (wait_for_batch)
+    # Do not call wait_if_needed() here - it serializes all workers in batch
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:
@@ -488,9 +462,8 @@ def faithfulness_score(
         f"Provide chain-of-thought reasoning, then state your rating (1-5)."
     )
     messages = build_messages(FAITHFULNESS_SYSTEM, user_content)
-    
-    # Apply rate limiting before API call
-    _rate_limiter.wait_if_needed()
+    # Rate limiting handled at batch level by batch executor (wait_for_batch)
+    # Do not call wait_if_needed() here - it serializes all workers in batch
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:
@@ -549,9 +522,8 @@ def answer_correctness_score(
         f"Is the generated answer factually correct? Respond YES or NO."
     )
     messages = build_messages(ANSWER_CORRECTNESS_SYSTEM, user_content)
-    
-    # Apply rate limiting before API call
-    _rate_limiter.wait_if_needed()
+    # Rate limiting handled at batch level by batch executor (wait_for_batch)
+    # Do not call wait_if_needed() here - it serializes all workers in batch
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:

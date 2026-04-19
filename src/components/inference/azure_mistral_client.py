@@ -6,6 +6,8 @@ from time import sleep
 
 import requests
 from mistralai.client import Mistral
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from src.core.architecture.llm_client import LLMClientBase
 from src.core.models.inference import ChatResponse, Choice, Message
@@ -27,6 +29,18 @@ class _ChatNamespace:
         self._azure_api_key = azure_api_key
         self._azure_model = azure_model
         self._mistral = mistral_client
+        
+        # Initialize persistent session with connection pooling and retry logic
+        # This prevents DNS resolution errors and connection exhaustion at high batch sizes
+        self._session = requests.Session()
+        retry_strategy = Retry(
+            total=3,
+            connect=3,
+            backoff_factor=0.5,
+            status_forcelist=[429, 500, 502, 503, 504]
+        )
+        adapter = HTTPAdapter(max_retries=retry_strategy, pool_connections=20, pool_maxsize=20)
+        self._session.mount('https://', adapter)
 
     def complete(self, *, model: str, messages: list[dict], **kwargs):
         _ = model
@@ -61,7 +75,7 @@ class _ChatNamespace:
         if kwargs.get("temperature") is not None:
             payload["temperature"] = kwargs.pop("temperature")
 
-        resp = requests.post(url, headers=headers, json=payload, timeout=120)
+        resp = self._session.post(url, headers=headers, json=payload, timeout=120)
         resp.raise_for_status()
         data = resp.json()
         content: str | None = data["choices"][0]["message"]["content"]

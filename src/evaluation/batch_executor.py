@@ -12,12 +12,8 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Optional, TYPE_CHECKING
 
 from src.utils.inference import RateLimiter
-
-if TYPE_CHECKING:
-    from src.utils.inference.rate_limit_coordinator import RateLimitCoordinator
 
 # Constants - shared across evaluation pipeline
 _DEFAULT_BATCH_SIZE = 5  # Max concurrent operations in batch executor
@@ -53,8 +49,6 @@ class BatchExecutor:
         batch_size: int = _DEFAULT_BATCH_SIZE,
         max_retries: int = _DEFAULT_RETRY_ATTEMPTS,
         show_progress: bool = False,
-        coordinator: Optional["RateLimitCoordinator"] = None,
-        evaluator_id: Optional[str] = None,
     ):
         """Initialize batch executor.
         
@@ -63,19 +57,11 @@ class BatchExecutor:
             batch_size: Max concurrent operations
             max_retries: Max retry attempts per item
             show_progress: Whether to display progress bar
-            coordinator: Optional RateLimitCoordinator for recording metrics
-            evaluator_id: Evaluator ID for coordinator metrics (required if coordinator provided)
         """
         self.rate_limiter = rate_limiter
         self.batch_size = batch_size
         self.max_retries = max_retries
         self.show_progress = show_progress
-        self.coordinator = coordinator
-        self.evaluator_id = evaluator_id
-        
-        # Validate coordinator usage
-        if coordinator is not None and evaluator_id is None:
-            raise ValueError("evaluator_id required when coordinator is provided")
     
     def execute(
         self,
@@ -102,43 +88,57 @@ class BatchExecutor:
         if not items:
             return []
         
-        # Track batch execution time for coordinator
-        batch_start_time = time.time()
         batch_had_error = False
         batch_error_lock = threading.Lock()  # Protect concurrent writes to batch_had_error
         
-        try:
-            # Apply rate limiting once for entire batch BEFORE submitting to executor
-            # This ensures parallelism: batch waits once, then all workers run concurrently
-            self.rate_limiter.wait_for_batch(len(items))
+        def _score_with_retry(item):
+            """Score single item with retry logic.
             
-            def _score_with_retry(item):
-                """Score single item with retry logic."""
-                nonlocal batch_had_error
-                for attempt in range(1, self.max_retries + 1):
-                    try:
-                        return score_fn(item)
-                    except Exception as e:
-                        if attempt < self.max_retries:
-                            backoff = _RETRY_BACKOFF_FACTOR * attempt
-                            time.sleep(backoff)
-                        else:
-                            # Max retries exceeded, record error and return default
-                            with batch_error_lock:
-                                batch_had_error = True
-                            return default_score
-                return default_score
+            Per-task rate limiting: each worker waits individually before API call.
+            This prevents burst of concurrent requests while keeping batch concurrency benefits.
+            """
+            nonlocal batch_had_error
+            for attempt in range(1, self.max_retries + 1):
+                try:
+                    # Per-task rate limiting: stagger API calls even within concurrent batch
+                    # wait_for_batch(chunk_size) throttles batch submission
+                    # wait_if_needed() throttles individual worker execution
+                    # Together: smooth API call stream at instantaneous rate (not just average)
+                    self.rate_limiter.wait_if_needed()
+                    return score_fn(item)
+                except Exception as e:
+                    if attempt < self.max_retries:
+                        backoff = _RETRY_BACKOFF_FACTOR * attempt
+                        time.sleep(backoff)
+                    else:
+                        # Max retries exceeded, record error and return default
+                        with batch_error_lock:
+                            batch_had_error = True
+                        return default_score
+            return default_score
+        
+        all_scores = [default_score] * len(items)
+        completed = 0
+        total = len(items)
+        
+        # Process items in chunks, rate-limiting each chunk separately
+        # This prevents bursts of requests that exceed Azure's instantaneous limits
+        for chunk_start_idx in range(0, len(items), self.batch_size):
+            chunk_end_idx = min(chunk_start_idx + self.batch_size, len(items))
+            chunk_items = items[chunk_start_idx:chunk_end_idx]
+            chunk_size = len(chunk_items)
             
-            all_scores = [default_score] * len(items)
+            # Rate limit for this chunk: wait once before submitting workers
+            # This ensures chunk_size concurrent calls are properly spaced
+            self.rate_limiter.wait_for_batch(chunk_size)
+            
             futures_to_indices = {}
-            completed = 0
-            total = len(items)
-            
-            with ThreadPoolExecutor(max_workers=self.batch_size) as executor:
-                # Submit all tasks
-                for idx, item in enumerate(items):
+            with ThreadPoolExecutor(max_workers=chunk_size) as executor:
+                # Submit all tasks in this chunk
+                for local_idx, item in enumerate(chunk_items):
+                    global_idx = chunk_start_idx + local_idx
                     future = executor.submit(_score_with_retry, item)
-                    futures_to_indices[future] = idx
+                    futures_to_indices[future] = global_idx
                 
                 # Collect results as they complete
                 for future in as_completed(futures_to_indices):
@@ -155,24 +155,12 @@ class BatchExecutor:
                     if self.show_progress:
                         completed += 1
                         self._render_progress(completed, total)
-            
-            if self.show_progress and total > 0:
-                sys.stdout.write("\n")
-                sys.stdout.flush()
-            
-            return all_scores
         
-        finally:
-            # Record batch latency to coordinator (if configured)
-            if self.coordinator is not None:
-                batch_latency = time.time() - batch_start_time
-                with batch_error_lock:
-                    batch_success = not batch_had_error
-                self.coordinator.record_evaluator_call(
-                    self.evaluator_id,
-                    latency=batch_latency,
-                    success=batch_success,
-                )
+        if self.show_progress and total > 0:
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+        
+        return all_scores
     
     @staticmethod
     def _render_progress(completed: int, total: int, width: int = _PROGRESS_BAR_WIDTH) -> None:
