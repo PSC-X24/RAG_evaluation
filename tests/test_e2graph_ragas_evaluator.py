@@ -8,6 +8,7 @@ import pytest
 
 from src.core.models import TextChunk
 from src.evaluation.e2graph_ragas_evaluator import E2GraphRagsEvaluator
+from src.evaluation.dataset_mappers import map_vidore_v3, map_hotpotqa
 
 
 def _mock_llm(content: str | None) -> MagicMock:
@@ -125,7 +126,7 @@ class TestE2GraphRagsEvaluator:
             "markdown": "Paris is the capital of France.",
         }
         
-        mapped = E2GraphRagsEvaluator.map_vidore_v3(item)
+        mapped = map_vidore_v3(item)
         
         assert mapped["query"] == "What is Paris?"
         assert mapped["answer"] == "Capital of France"
@@ -142,7 +143,7 @@ class TestE2GraphRagsEvaluator:
             ],
         }
         
-        mapped = E2GraphRagsEvaluator.map_hotpotqa(item)
+        mapped = map_hotpotqa(item)
         
         assert mapped["query"] == "Who won the 2020 election?"
         assert mapped["answer"] == "Joe Biden"
@@ -172,7 +173,7 @@ class TestE2GraphRagsEvaluator:
         
         assert len(results) == 2
         for item in results:
-            assert "ragas_scores" in item  # Fixed: actually returns "ragas_scores"
+            assert "e2graph_ragas_scores" in item
 
     def test_evaluate_ragas_dataset_unsupported_type_raises(self) -> None:
         """Unsupported dataset type should raise ValueError."""
@@ -197,3 +198,7 @@ class TestE2GraphRagsEvaluator:
         )
         
         assert results[0]["answer_correctness"] == 1.0
+
+
+# Tests for async RAGAS batch evaluation are skipped (implementation details tested via synchronous evaluate_batch)
+

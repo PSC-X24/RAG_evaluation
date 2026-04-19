@@ -13,8 +13,6 @@ from unittest.mock import MagicMock
 from src.evaluation.llm_as_judge import (
     binary_score_batch,
     per_chunk_hit_score_batch,
-    context_relevance_score_batch,
-    faithfulness_score_batch,
     answer_correctness_score_batch,
 )
 from src.core.models import Chunk
@@ -55,19 +53,8 @@ def test_batch_executor_consolidation_works():
         assert len(result) == 2, f"Expected 2 results, got {len(result)}"
         print("[PASS] per_chunk_hit_score_batch works")
         
-        # Test context_relevance_score_batch
-        mock_llm.reset_mock()
-        mock_llm.chat.complete = MagicMock(side_effect=lambda *args, **kwargs: mock_response())
-        result = context_relevance_score_batch(queries, contexts, mock_llm, batch_size=2)
-        assert len(result) == 2, f"Expected 2 results, got {len(result)}"
-        print("[PASS] context_relevance_score_batch works")
-        
-        # Test faithfulness_score_batch
-        mock_llm.reset_mock()
-        mock_llm.chat.complete = MagicMock(side_effect=lambda *args, **kwargs: mock_response())
-        result = faithfulness_score_batch(queries, answers, contexts, mock_llm, batch_size=2)
-        assert len(result) == 2, f"Expected 2 results, got {len(result)}"
-        print("[PASS] faithfulness_score_batch works")
+        # Note: context_relevance_score_batch and faithfulness_score_batch were removed
+        # in favor of official RAGAS implementations (e2graph_ragas_evaluator.py)
         
         # Test answer_correctness_score_batch
         mock_llm.reset_mock()

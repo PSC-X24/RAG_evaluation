@@ -165,8 +165,8 @@ def _resolve_document_content(
         reference_resolver: Optional resolver to apply. If None, doc is returned unchanged.
 
     Returns:
-        The resolved document with complete_content updated. Pages_content is left unchanged
-        to preserve page boundaries for chunking strategies that may use them.
+        The resolved document with complete_content updated. Original page boundaries
+        are preserved to maintain document structure.
 
     """
     if reference_resolver is None:
@@ -201,14 +201,21 @@ def _resolve_document_content(
     print(f"Resolving {len(texts)} chunks via batch processing...")
     resolved_chunks = reference_resolver.resolve_references_batch(texts, contexts)
 
+    # Validate resolved chunks are not empty (graceful degradation from LLM errors)
+    if not resolved_chunks:
+        print("Warning: Reference resolution returned empty list, returning original document.")
+        return doc
+
     # Reconstruct the document with resolved chunks
     resolved_doc = SourceDocument(
         id=doc.id,
+        title=doc.title,  # Preserve original title
         complete_content="\n".join(resolved_chunks),
+        extension=doc.extension,  # Preserve original extension
         description=doc.description
         + "\n\nDocument content with pronouns and references resolved for better context-independence.",
         labels=doc.labels + ["reference_resolved"],
-        pages_content=None,  # Clear pages_content to avoid confusion, as page boundaries may not be preserved after resolution
+        pages_content=doc.pages_content,  # Preserve original page boundaries
     )
 
     return resolved_doc

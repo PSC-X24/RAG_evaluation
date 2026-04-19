@@ -136,3 +136,121 @@ src/
 - Core refactor: `architecture` and `document_models` live under `src/core/`; imports use `src.core.architecture` and `src.core.models`.
 - Removed duplicate `core/models/classes.py` in favor of split modules; `RateLimiter` is implemented under `src/utils/inference/` and re-exported from `src.core.models`.
 - Phase 2: chunking, embedding, inference, retrieval, and augmentation live under `src/components/`; pipelines are `dense_rag/` and `e2graph_rag/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for import conventions.
+
+## Evaluation Pipeline
+
+The framework evaluates RAG systems through three parallel evaluation paths:
+
+```mermaid
+graph TD
+    A["📊 Dataset<br/>ViDoRe V3, HotpotQA"] --> B["🔄 RAG Pipeline<br/>DenseRAG, E2GraphRAG"]
+    B --> C["📋 Retrieved Results<br/>Chunks + Query"]
+    
+    C --> D["🎯 RetrievalMetricsEvaluator<br/>evaluator.py"]
+    
+    D --> E["📈 Retrieval Metrics Path"]
+    D --> F["🤖 Custom LLM-as-Judge Path"]
+    D --> G["⚡ RAGAS + Custom Metrics Path"]
+    
+    E --> E1["metrics.py<br/>Standard IR Metrics"]
+    E1 --> E1a["✓ Precision@k<br/>Fraction of retrieved that are relevant"]
+    E1 --> E1b["✓ Recall@k<br/>Fraction of relevant that were retrieved"]
+    E1 --> E1c["✓ F1 Score<br/>Harmonic mean of precision & recall"]
+    E1 --> E1d["✓ NDCG@k<br/>Quality of ranking order"]
+    E1 --> E1e["✓ MRR@k<br/>Rank of first relevant item"]
+    E1 --> E1f["✓ MAP@k<br/>Average precision across ranks"]
+    
+    F --> F1["llm_as_judge.py<br/>Custom LLM Scoring"]
+    F1 --> F1c["🟠 answer_correctness_score<br/>Is answer factually correct?<br/>(RAGAS doesn't provide this)"]
+    F1c --> F2["batch_executor.py<br/>Rate Limited Parallel Execution"]
+    F2 --> F3["llm_parsing_utils.py<br/>Parse LLM Responses"]
+    
+    G --> G1["e2graph_ragas_evaluator.py<br/>RAGAS Framework Integration"]
+    G1 --> G1a["dataset_mappers.py<br/>Standardize formats"]
+    
+    G1 --> G1_rel["_evaluate_context_relevance_batch()"]
+    G1 --> G1_faith["_evaluate_faithfulness_batch()"]
+    G1 --> G1_corr["answer_correctness_score_batch()<br/>from llm_as_judge.py"]
+    
+    G1_rel --> G1b["🔴 RAGAS Context Relevance<br/>Official RAGAS async metric<br/>Does context contain query info?"]
+    G1_faith --> G1c["🔴 RAGAS Faithfulness<br/>Official RAGAS async metric<br/>Answer grounded in context?"]
+    G1_corr --> G1d["🟠 Custom Answer Correctness<br/>LLM judge from llm_as_judge.py<br/>Factually correct vs ground truth?"]
+    
+    E1a --> H["✅ Evaluation Results<br/>Scores JSON"]
+    F1c --> H
+    G1b --> H
+    
+    style A fill:#e3f2fd
+    style B fill:#f3e5f5
+    style C fill:#fff3e0
+    style D fill:#e8f5e9,stroke:#4caf50,stroke-width:3px
+    style E1 fill:#f1f8e9
+    style F2 fill:#ffe0b2
+    style G1 fill:#fce4ec
+    style G1_rel fill:#fce4ec
+    style G1_faith fill:#fce4ec
+    style G1_corr fill:#ffe0b2
+    style G1b fill:#ffcdd2
+    style G1c fill:#ffcdd2
+    style G1d fill:#ffe0b2
+    style H fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px
+```
+
+### What Each Metric Measures
+
+**Retrieval Metrics** (ranking quality of retrieved documents):
+- **Precision@k** — Of top-k results, how many are actually relevant?
+- **Recall@k** — Of all relevant documents, how many were retrieved in top-k?
+- **F1 Score** — Balance between precision and recall (0=bad, 1=perfect)
+- **NDCG@k** — Does ranking put relevant items at the top? (accounts for position)
+- **MRR@k** — How quickly is the first relevant item found? (1/rank)
+- **MAP@k** — Average precision computed across all relevant items
+
+**Custom LLM-as-Judge Metrics** (RAGAS doesn't provide these):
+- **Answer Correctness** *(Custom)* — Is the answer factually correct vs. ground truth?
+
+**RAGAS Metrics** (official framework - uses RAGAS library):
+- **🔴 Context Relevance** *(RAGAS Official)* — Does context contain information needed to answer the query?
+- **🔴 Faithfulness** *(RAGAS Official)* — Is the answer grounded in the retrieved context without hallucinations?
+- **🟠 Answer Correctness** *(Custom, via llm_as_judge.py)* — Factually correct vs. expected answer (custom metric bridged into RAGAS pipeline)
+
+### Core Components & File Mapping
+
+| Component | File | Responsibility | Called By |
+|-----------|------|-----------------|-----------|
+| **Entry Point** | [`evaluator.py`](src/evaluation/evaluator.py) | Routes to appropriate evaluation path | Scripts, notebooks |
+| **Retrieval Metrics** | [`metrics.py`](src/evaluation/metrics.py) | Standard IR metrics (precision, recall, F1, NDCG, MRR, MAP) | `evaluator.py` |
+| **LLM Scoring** | [`llm_as_judge.py`](src/evaluation/llm_as_judge.py) | Batch LLM scoring (answer_correctness only - RAGAS provides faithfulness & context_relevance) | Custom evaluation workflows, RAGAS evaluator |
+| **Batch Executor** | [`batch_executor.py`](src/evaluation/batch_executor.py) | Concurrent execution with rate limiting & retries | `llm_as_judge.py` |
+| **Response Parsing** | [`llm_parsing_utils.py`](src/evaluation/llm_parsing_utils.py) | Parse LLM responses (YES/NO, structured outputs) | `llm_as_judge.py` |
+| **RAGAS Integration** | [`e2graph_ragas_evaluator.py`](src/evaluation/e2graph_ragas_evaluator.py) | RAGAS metrics + custom LLM judge for E2GraphRAG | E2GraphRAG workflows |
+| **Dataset Mapping** | [`dataset_mappers.py`](src/evaluation/dataset_mappers.py) | Standardize dataset formats (ViDoRe V3, HotpotQA) | `e2graph_ragas_evaluator.py` |
+
+### Call Sequences
+
+**Standard Retrieval Evaluation:**
+```
+RetrievalMetricsEvaluator.evaluate()
+  → metrics.precision_at_k(), recall_at_k(), f1_score(), ndcg_at_k(), mrr_at_k(), map_at_k()
+  → Updates RagAnswer.scores in-place
+```
+
+**LLM-as-Judge Evaluation:**
+```
+llm_as_judge.binary_score_batch()
+  → batch_executor.BatchExecutor.execute()
+    → rate_limiter.wait_for_batch()  [applies rate limiting]
+    → ThreadPoolExecutor.submit()  [parallel scoring]
+      → binary_score()  [per-item LLM call]
+        → llm_parsing_utils.parse_yes_no()  [parse response]
+  → Returns list[float] scores
+```
+
+**RAGAS Evaluation:**
+```
+e2graph_ragas_evaluator.evaluate_batch()
+  → dataset_mappers.map_vidore_v3() or map_hotpotqa()  [standardize format]
+  → llm_as_judge.answer_correctness_score_batch()  [custom metric]
+  → RAGAS context_relevance & faithfulness metrics  [official metrics]
+  → Returns list[dict] with all scores
+```

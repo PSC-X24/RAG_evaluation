@@ -5,29 +5,101 @@ Default :func:`binary_score` behavior is a **stub** (no LLM call). Pass
 :class:`~src.core.architecture.llm_client.LLMClientBase`
 for production judging. A future root ``config.yaml`` may hold default model and
 prompt paths (see CONTRIBUTING.md); until then use arguments and environment.
+
+**RAGAS Integration Note:**
+This module provides custom per-item LLM scoring functions. For evaluation pipelines
+that need faithfulness_score_batch() and context_relevance_score_batch(), use the
+official RAGAS implementations via :module:`e2graph_ragas_evaluator` instead. Only
+answer_correctness_score_batch() is custom (RAGAS doesn't provide this metric).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sys
+import threading
 import time
 import warnings
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import Optional
 
 from src.core.architecture.llm_client import LLMClientBase
 from src.core.models import Chunk
-from src.utils.inference import RateLimiter
-from src.evaluation.batch_executor import BatchExecutor
+from src.utils.inference import RateLimiter, AdaptiveRateLimiter, get_global_coordinator, RateLimitCoordinator
+from src.evaluation.batch_executor import BatchExecutor, _DEFAULT_BATCH_SIZE, _DEFAULT_RETRY_ATTEMPTS
+from src.evaluation.llm_parsing_utils import (
+    parse_yes_no,
+    parse_yes_no_list,
+    format_chunks_text,
+    build_messages,
+    format_context_from_chunks,
+)
+
+logger = logging.getLogger(__name__)
 
 # Thread-safe rate limiter for batch API calls
 # 0.7 calls/sec = 1.43 second minimum interval between consecutive API calls
-_rate_limiter = RateLimiter(max_calls_per_second=0.7)
-_batch_executor_factory = lambda batch_size=5, show_progress=False: BatchExecutor(
-    _rate_limiter, batch_size=batch_size, max_retries=_DEFAULT_RETRY_ATTEMPTS, show_progress=show_progress
-)
+_rate_limiter = AdaptiveRateLimiter(max_calls_per_second=0.7)
+
+# Global coordinator (lazy initialization to avoid test pollution)
+_coordinator: Optional["RateLimitCoordinator"] = None
+_coordinator_lock = threading.Lock()  # Protect lazy initialization
+_evaluator_id = "llm_as_judge"
+
+
+def _get_coordinator() -> "RateLimitCoordinator":
+    """Get or create global coordinator (lazy initialization, thread-safe).
+    
+    Defers registration to first use to avoid test pollution and global state
+    at import time. Uses double-checked locking pattern to ensure single
+    coordinator instance across concurrent threads.
+    
+    Returns:
+        Singleton RateLimitCoordinator instance with llm_as_judge registered.
+    """
+    global _coordinator
+    if _coordinator is None:
+        with _coordinator_lock:
+            if _coordinator is None:
+                _coordinator = get_global_coordinator(global_max_calls_per_second=2.0, debug=False)
+                _coordinator.register_evaluator(_evaluator_id)
+    return _coordinator
+
+
+# Batch executor factory with optional rate limiter (defaults to global for backward compatibility)
+def _batch_executor_factory(
+    batch_size: int = 5,
+    show_progress: bool = False,
+    rate_limiter: Optional[RateLimiter] = None
+) -> BatchExecutor:
+    """Create BatchExecutor with optional rate limiter override.
+    
+    Args:
+        batch_size: Max concurrent operations.
+        show_progress: Whether to display progress bar.
+        rate_limiter: Optional RateLimiter instance. If None, uses global _rate_limiter
+                      (adaptive rate limiter shared across batch operations).
+    
+    Returns:
+        Configured BatchExecutor instance with coordinator for metrics tracking.
+    
+    Raises:
+        TypeError: If rate_limiter is provided but not a RateLimiter instance.
+    """
+    limiter = rate_limiter if rate_limiter is not None else _rate_limiter
+    if not isinstance(limiter, RateLimiter):
+        raise TypeError(f"rate_limiter must be RateLimiter or None, got {type(limiter).__name__}")
+    coordinator = _get_coordinator()  # Lazy initialization on first use
+    return BatchExecutor(
+        limiter,
+        batch_size=batch_size,
+        max_retries=_DEFAULT_RETRY_ATTEMPTS,
+        show_progress=show_progress,
+        coordinator=coordinator,
+        evaluator_id=_evaluator_id,
+    )
 
 _PROMPT_DIR = Path(__file__).resolve().parent / "prompt"
 
@@ -36,13 +108,49 @@ CONTEXT_RELEVANCE = "context_relevance"
 FAITHFULNESS = "faithfulness"
 ANSWER_CORRECTNESS = "answer_correctness"
 
-# Batch processing constants
-_DEFAULT_BATCH_SIZE = 5
-_DEFAULT_RETRY_ATTEMPTS = 3
+
+def _generic_batch_score(
+    items: list,
+    score_fn,
+    default_score: float,
+    batch_size: int = _DEFAULT_BATCH_SIZE,
+    show_progress: bool = False,
+    rate_limiter: Optional[RateLimiter] = None,
+) -> list[float]:
+    """Generic batch scoring helper for reusable batch execution pattern.
+    
+    Implements common batch workflow: validation, error handling, progress reporting,
+    rate limiting coordination. Used by binary_score_batch, per_chunk_hit_score_batch,
+    and answer_correctness_score_batch.
+    
+    Args:
+        items: List of (query, answer, context) tuples to score.
+        score_fn: Scoring function that takes a tuple and returns float score.
+        default_score: Score to return on exception.
+        batch_size: Max concurrent API calls.
+        show_progress: Whether to show progress bar.
+        rate_limiter: Optional RateLimiter instance.
+    
+    Returns:
+        List of scores in same order as items.
+    """
+    if not items:
+        return []
+    
+    def _score_single(item) -> float:
+        """Wrapper with exception handling."""
+        try:
+            return score_fn(item)
+        except (TypeError, RuntimeError) as e:
+            logger.warning(f"Batch scoring failed: {type(e).__name__}: {e}. Using default score {default_score}.")
+            return default_score
+    
+    executor = _batch_executor_factory(batch_size=batch_size, show_progress=show_progress, rate_limiter=rate_limiter)
+    return executor.execute(_score_single, items, default_score)
+
+# Batch processing constants (batch execution params imported from batch_executor for single source of truth)
+# _DEFAULT_BATCH_SIZE and _DEFAULT_RETRY_ATTEMPTS imported from batch_executor above
 _DEFAULT_BINARY_RETRY_ATTEMPTS = 5
-_RETRY_BACKOFF_FACTOR = 0.2  # multiply by attempt number
-_LONG_RETRY_BACKOFF_FACTOR = 0.5  # for longer-running operations
-_PROGRESS_BAR_WIDTH = 30
 
 # Error default values (should be consistent with metric semantics)
 _DEFAULT_RELEVANCE_SCORE = 0.0  # Binary: no relevance
@@ -67,214 +175,71 @@ def _default_prompt_path() -> Path:
 
 
 def _load_prompts(path: Path) -> tuple[str, str]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    system = str(data["system"])
-    user_template = str(data["user_template"])
+    """Load prompts from JSON file with error handling.
+    
+    Args:
+        path: Path to JSON file with 'system' and 'user_template' keys.
+    
+    Returns:
+        Tuple of (system_prompt, user_template).
+    
+    Raises:
+        FileNotFoundError: If file does not exist.
+        json.JSONDecodeError: If file is not valid JSON.
+        KeyError: If required keys are missing.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text)
+    except FileNotFoundError:
+        logger.error(f"Prompt file not found: {path}")
+        raise
+    except json.JSONDecodeError as e:
+        logger.error(f"Invalid JSON in prompt file {path}: {e}")
+        raise
+    
+    try:
+        system = str(data["system"])
+        user_template = str(data["user_template"])
+    except KeyError as e:
+        logger.error(f"Missing required key in prompt file {path}: {e}")
+        raise
+    
     return system, user_template
 
 
 def _load_per_chunk_prompts(path: Path) -> tuple[str, str]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    system = str(data["system_per_chunk"])
-    user_template = str(data["user_template_per_chunk"])
+    """Load per-chunk prompts from JSON file with error handling.
+    
+    Args:
+        path: Path to JSON file with 'system_per_chunk' and 'user_template_per_chunk' keys.
+    
+    Returns:
+        Tuple of (system_prompt, user_template).
+    
+    Raises:
+        FileNotFoundError: If file does not exist.
+        json.JSONDecodeError: If file is not valid JSON.
+        KeyError: If required keys are missing.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text)
+    except FileNotFoundError:
+        logger.error(f"Prompt file not found: {path}")
+        raise
+    except json.JSONDecodeError as e:
+        logger.error(f"Invalid JSON in prompt file {path}: {e}")
+        raise
+    
+    try:
+        system = str(data["system_per_chunk"])
+        user_template = str(data["user_template_per_chunk"])
+    except KeyError as e:
+        logger.error(f"Missing required key in prompt file {path}: {e}")
+        raise
+    
     return system, user_template
-
-
-def _parse_yes_no(text: str) -> float | None:
-    """Return 1.0 for YES-style, 0.0 for NO-style, or None if unclear."""
-    cleaned = text.strip().upper()
-    if not cleaned:
-        return None
-    if re.search(r"\bYES\b", cleaned) and not re.search(r"\bNO\b", cleaned):
-        return 1.0
-    if re.search(r"\bNO\b", cleaned) and not re.search(r"\bYES\b", cleaned):
-        return 0.0
-    return None
-
-
-def _parse_yes_no_list(text: str, expected_count: int) -> list[float] | None:
-    """Return list of 1.0/0.0 for YES/NO entries or None if invalid.
-
-    Accepts either numbered lines ("1: YES") or a JSON array of strings.
-    """
-    cleaned = text.strip()
-    if not cleaned:
-        return None
-
-    if cleaned.startswith("["):
-        try:
-            data = json.loads(cleaned)
-        except json.JSONDecodeError:
-            return None
-        if not isinstance(data, list) or expected_count != len(data):
-            return None
-        scores: list[float] = []
-        for item in data:
-            if not isinstance(item, str):
-                return None
-            score = _parse_yes_no(item)
-            if score is None:
-                return None
-            scores.append(score)
-        return scores
-
-    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
-    scores: list[float] = []
-    for line in lines:
-        match = re.match(r"^(\d+)\s*[:\.)-]\s*(YES|NO)\b", line, flags=re.IGNORECASE)
-        if not match:
-            return None
-        score = _parse_yes_no(match.group(2))
-        if score is None:
-            return None
-        scores.append(score)
-
-    if expected_count != len(scores):
-        return None
-    return scores
-
-
-def _format_chunks_text(chunks: list[str]) -> str:
-    """Format chunks as formatted text with indices."""
-    lines = [f"[CHUNK {i}]\n{chunk}" for i, chunk in enumerate(chunks, start=1)]
-    return "\n\n---\n\n".join(lines)
-
-
-def _build_messages(system_prompt: str, user_content: str) -> list[dict[str, str]]:
-    """Build a message list for LLM API calls.
-    
-    Args:
-        system_prompt: System role message.
-        user_content: User role message content.
-    
-    Returns:
-        List of message dicts with role and content.
-    """
-    return [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_content},
-    ]
-
-
-def _batch_execute(
-    score_fn,
-    items: list,
-    batch_size: int = _DEFAULT_BATCH_SIZE,
-    max_retries: int = _DEFAULT_RETRY_ATTEMPTS,
-    default_score: float = _DEFAULT_RELEVANCE_SCORE,
-    show_progress: bool = False,
-) -> list[float]:
-    """Common pattern for executing batch operations with ThreadPoolExecutor.
-    
-    Handles concurrent execution, retry logic, rate limiting, and progress reporting.
-    
-    Rate limiting is enforced at the batch level (before submitting tasks to the thread pool)
-    rather than inside individual worker threads. This prevents lock contention and enables
-    true parallelism: 5 concurrent operations complete in ~2 seconds (not 10).
-    
-    Args:
-        score_fn: Function that takes a single item and returns a score.
-        items: List of items to process.
-        batch_size: Max concurrent operations.
-        max_retries: Max retry attempts per item.
-        default_score: Score to use on failure.
-        show_progress: Whether to display progress bar.
-    
-    Returns:
-        List of scores in same order as items.
-    """
-    if not items:
-        return []
-
-    # Apply rate limiting once for the entire batch BEFORE submitting to thread pool.
-    # This ensures parallelism: batch of N items waits ~1/(rate_limit) seconds once,
-    # then all N workers execute concurrently without lock contention.
-    # Previously: 5 threads each called wait_if_needed() inside the lock, serializing them.
-    # Now: one call to wait_for_batch() before submitting, then parallelism is free.
-    _rate_limiter.wait_for_batch(len(items))
-
-    def _score_with_retry(item):
-        """Score single item with retry logic."""
-        for attempt in range(1, max_retries + 1):
-            try:
-                return score_fn(item)
-            except Exception as e:
-                if attempt < max_retries:
-                    backoff = _RETRY_BACKOFF_FACTOR * attempt
-                    time.sleep(backoff)
-                else:
-                    # Log but don't raise - return default instead
-                    return default_score
-        return default_score
-
-    all_scores = [default_score] * len(items)
-    futures_to_indices = {}
-    completed = 0
-    total = len(items)
-
-    with ThreadPoolExecutor(max_workers=batch_size) as executor:
-        # Submit all tasks
-        for idx, item in enumerate(items):
-            future = executor.submit(_score_with_retry, item)
-            futures_to_indices[future] = idx
-
-        # Collect results as they complete
-        for future in as_completed(futures_to_indices):
-            try:
-                score = future.result()
-                idx = futures_to_indices[future]
-                all_scores[idx] = score
-            except Exception:
-                idx = futures_to_indices[future]
-                all_scores[idx] = default_score
-
-            if show_progress:
-                completed += 1
-                _render_progress(completed, total)
-
-    if show_progress and total > 0:
-        sys.stdout.write("\n")
-        sys.stdout.flush()
-
-    return all_scores
-
-
-def _render_progress(completed: int, total: int, width: int = _PROGRESS_BAR_WIDTH) -> None:
-    """Render ASCII progress bar."""
-    if total <= 0:
-        return
-    filled = int(width * completed / total)
-    bar = "#" * filled + "-" * (width - filled)
-    sys.stdout.write(f"\r[{bar}] {completed}/{total}")
-    sys.stdout.flush()
-
-
-def _build_messages(system_prompt: str, user_content: str) -> list[dict[str, str]]:
-    """Build a message list for LLM API calls.
-    
-    Args:
-        system_prompt: System role message.
-        user_content: User role message content.
-    
-    Returns:
-        List of message dicts with role and content.
-    """
-    return [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_content},
-    ]
-
-
-def _format_context_from_chunks(chunks: list[Chunk]) -> str:
-    """Format chunks as context string.
-    
-    Args:
-        chunks: List of Chunk objects.
-    
-    Returns:
-        Formatted context string.
-    """
-    return "\n\n---\n\n".join(c.get_content() for c in chunks)
 
 
 def stub_binary_score(
@@ -356,14 +321,14 @@ def binary_score(
         )
 
     system, user_template = _load_prompts(path)
-    context = "\n\n---\n\n".join(c.get_content() for c in chunks)
+    context = format_context_from_chunks(chunks)
     user_content = user_template.format(query=query, answer=answer, context=context)
-    messages = _build_messages(system, user_content)
+    messages = build_messages(system, user_content)
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:
         return 0.0
-    score = _parse_yes_no(str(raw))
+    score = parse_yes_no(str(raw))
     return 1.0 if score == 1.0 else 0.0
 
 
@@ -399,19 +364,19 @@ def per_chunk_hit_score(
         )
 
     system, user_template = _load_per_chunk_prompts(path)
-    context = _format_chunks_text(chunks)
+    context = format_chunks_text(chunks)
     user_content = user_template.format(
         query=query,
         answer=answer,
         context=context,
         chunk_count=len(chunks),
     )
-    messages = _build_messages(system, user_content)
+    messages = build_messages(system, user_content)
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:
         return 0.0
-    scores = _parse_yes_no_list(str(raw), expected_count=len(chunks))
+    scores = parse_yes_no_list(str(raw), expected_count=len(chunks))
     if scores is None:
         return 0.0
     return sum(scores) / len(scores)
@@ -454,13 +419,13 @@ def context_relevance_score(
     if llm is None:
         raise ValueError("llm is required when use_llm=True")
 
-    context_text = _format_context_from_chunks(context)
+    context_text = format_context_from_chunks(context)
     user_content = (
         f"Query: {query}\n\n"
         f"Retrieved Context:\n{context_text}\n\n"
         f"Is the retrieved context relevant to answering the query? Respond YES or NO."
     )
-    messages = _build_messages(CONTEXT_RELEVANCE_SYSTEM, user_content)
+    messages = build_messages(CONTEXT_RELEVANCE_SYSTEM, user_content)
     
     # Apply rate limiting before API call
     _rate_limiter.wait_if_needed()
@@ -468,7 +433,7 @@ def context_relevance_score(
     raw = resp.choices[0].message.content
     if raw is None:
         return 0.0
-    score = _parse_yes_no(str(raw))
+    score = parse_yes_no(str(raw))
     return 1.0 if score == 1.0 else 0.0
 
 
@@ -513,7 +478,7 @@ def faithfulness_score(
     if not context:
         return 0.0
 
-    context_text = _format_chunks_text([c.get_content() for c in context])
+    context_text = format_chunks_text([c.get_content() for c in context])
     user_content = (
         f"Query: {query}\n\n"
         f"Context:\n{context_text}\n\n"
@@ -522,7 +487,7 @@ def faithfulness_score(
         f"1=contradicts context, 5=fully supported by context.\n"
         f"Provide chain-of-thought reasoning, then state your rating (1-5)."
     )
-    messages = _build_messages(FAITHFULNESS_SYSTEM, user_content)
+    messages = build_messages(FAITHFULNESS_SYSTEM, user_content)
     
     # Apply rate limiting before API call
     _rate_limiter.wait_if_needed()
@@ -583,7 +548,7 @@ def answer_correctness_score(
         f"Generated Answer: {answer}\n\n"
         f"Is the generated answer factually correct? Respond YES or NO."
     )
-    messages = _build_messages(ANSWER_CORRECTNESS_SYSTEM, user_content)
+    messages = build_messages(ANSWER_CORRECTNESS_SYSTEM, user_content)
     
     # Apply rate limiting before API call
     _rate_limiter.wait_if_needed()
@@ -591,7 +556,7 @@ def answer_correctness_score(
     raw = resp.choices[0].message.content
     if raw is None:
         return 0.0
-    score = _parse_yes_no(str(raw))
+    score = parse_yes_no(str(raw))
     return 1.0 if score == 1.0 else 0.0
 
 
@@ -605,6 +570,7 @@ def binary_score_batch(
     use_llm: bool = True,
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> list[float]:
     """Batch judge multiple query-answer pairs with API-level parallelism.
 
@@ -655,31 +621,27 @@ def binary_score_batch(
             "Pass prompt_path= to an existing JSON file, or add the default under src/evaluation/prompt/."
         )
 
-    def _score_single(args) -> float:
-        """Score single Q-A pair."""
+    def score_fn(args) -> float:
+        """Scoring function for generic batch helper."""
         query, answer, chunks = args
-        try:
-            # Create Chunk-like objects from strings
-            class ChunkObj:
-                def __init__(self, content: str):
-                    self.content = content
+        # Create minimal Chunk-like adapter for string chunks
+        class ChunkAdapter:
+            def __init__(self, content: str):
+                self.content = content
+            
+            def get_content(self) -> str:
+                return self.content
+        
+        chunk_objs = [ChunkAdapter(c) for c in chunks]
+        return binary_score(query, answer, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
 
-                def get_content(self) -> str:
-                    return self.content
-
-            chunk_objs = [ChunkObj(c) for c in chunks]
-
-            return binary_score(query, answer, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
-        except TypeError as e:
-            return _DEFAULT_CORRECTNESS_SCORE
-        except RuntimeError as e:
-            return _DEFAULT_CORRECTNESS_SCORE
-
-    executor = _batch_executor_factory(batch_size=batch_size)
-    return executor.execute(
-        _score_single,
-        list(zip(queries, answers, chunks_list)),
-        default_score=_DEFAULT_CORRECTNESS_SCORE,
+    items = list(zip(queries, answers, chunks_list))
+    return _generic_batch_score(
+        items,
+        score_fn,
+        _DEFAULT_CORRECTNESS_SCORE,
+        batch_size=batch_size,
+        rate_limiter=rate_limiter,
     )
 
 
@@ -692,6 +654,7 @@ def per_chunk_hit_score_batch(
     batch_size: int = 16,
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> list[float]:
     """Batch score per-chunk relevance with API-level parallelism.
 
@@ -725,170 +688,27 @@ def per_chunk_hit_score_batch(
     if len(queries) == 0:
         return []
 
-    def _score_single(args) -> float:
-        """Score single Q-A pair."""
+    def score_fn(args) -> float:
+        """Scoring function for generic batch helper."""
         query, answer, chunks = args
-        try:
-            return per_chunk_hit_score(
-                query=query,
-                answer=answer,
-                chunks=chunks,
-                llm=llm,
-                use_llm=True,
-                model=model,
-                prompt_path=prompt_path,
-            )
-        except TypeError as e:
-            return _DEFAULT_RELEVANCE_SCORE
-        except RuntimeError as e:
-            return _DEFAULT_RELEVANCE_SCORE
-
-    executor = _batch_executor_factory(batch_size=batch_size, show_progress=True)
-    return executor.execute(
-        _score_single,
-        list(zip(queries, answers, chunks_list)),
-        default_score=_DEFAULT_RELEVANCE_SCORE,
-    )
-
-
-def context_relevance_score_batch(
-    queries: list[str],
-    contexts_list: list[list[Chunk]],
-    llm: LLMClientBase,
-    *,
-    batch_size: int = _DEFAULT_BATCH_SIZE,
-    use_llm: bool = True,
-    model: str = "mistral-medium",
-    prompt_path: Path | None = None,
-) -> list[float]:
-    """Batch evaluate context relevance for multiple queries with API-level parallelism.
-
-    Launches concurrent LLM API calls (up to batch_size in parallel) to evaluate
-    context relevance for each query. Each query is evaluated independently.
-
-    Args:
-        queries: List of user questions.
-        contexts_list: List of context chunk lists (same length as queries).
-        llm: LLM client for API calls.
-        batch_size: Max concurrent API calls (default: 5).
-        use_llm: Must be True; included for API compatibility.
-        model: Chat model ID passed to provider (default: mistral-medium).
-        prompt_path: Unused (for API compatibility).
-
-    Returns:
-        List of scores (0.0-1.0) representing context relevance, in same order as inputs.
-
-    Raises:
-        ValueError: If input lists have mismatched lengths.
-    """
-    if not (len(queries) == len(contexts_list)):
-        raise ValueError(
-            f"Length mismatch: queries={len(queries)}, contexts_list={len(contexts_list)}"
+        return per_chunk_hit_score(
+            query=query,
+            answer=answer,
+            chunks=chunks,
+            llm=llm,
+            use_llm=True,
+            model=model,
+            prompt_path=prompt_path,
         )
 
-    if len(queries) == 0:
-        return []
-
-    if not use_llm:
-        raise ValueError("use_llm must be True for context_relevance_score_batch")
-
-    if llm is None:
-        raise ValueError("llm is required for context_relevance_score_batch")
-
-    def _score_single(args) -> float:
-        """Score single query-context pair."""
-        query, contexts = args
-        try:
-            return context_relevance_score(
-                query=query,
-                context=contexts,
-                llm=llm,
-                use_llm=True,
-                model=model,
-            )
-        except TypeError as e:
-            # Catch type errors from LLM issues
-            return _DEFAULT_RELEVANCE_SCORE
-        except RuntimeError as e:
-            # Catch runtime errors from API issues
-            return _DEFAULT_RELEVANCE_SCORE
-
-    executor = _batch_executor_factory(batch_size=batch_size)
-    return executor.execute(
-        _score_single,
-        list(zip(queries, contexts_list)),
-        default_score=_DEFAULT_RELEVANCE_SCORE,
-    )
-
-
-def faithfulness_score_batch(
-    queries: list[str],
-    answers: list[str],
-    contexts_list: list[list[Chunk]],
-    llm: LLMClientBase,
-    *,
-    batch_size: int = _DEFAULT_BATCH_SIZE,
-    use_llm: bool = True,
-    model: str = "mistral-medium",
-    prompt_path: Path | None = None,
-) -> list[float]:
-    """Batch evaluate answer faithfulness with API-level parallelism.
-
-    Launches concurrent LLM API calls (up to batch_size in parallel) to evaluate
-    faithfulness (1.0-5.0 Likert scale) for each query-answer-context triplet.
-
-    Args:
-        queries: List of user questions.
-        answers: List of candidate answers (same length as queries).
-        contexts_list: List of context chunk lists (same length as queries).
-        llm: LLM client for API calls.
-        batch_size: Max concurrent API calls (default: 5).
-        use_llm: Must be True; included for API compatibility.
-        model: Chat model ID passed to provider (default: mistral-medium).
-        prompt_path: Unused (for API compatibility).
-
-    Returns:
-        List of scores (1.0-5.0 Likert) representing faithfulness, in same order.
-
-    Raises:
-        ValueError: If input lists have mismatched lengths.
-    """
-    if not (len(queries) == len(answers) == len(contexts_list)):
-        raise ValueError(
-            f"Length mismatch: queries={len(queries)}, answers={len(answers)}, contexts_list={len(contexts_list)}"
-        )
-
-    if len(queries) == 0:
-        return []
-
-    if not use_llm:
-        raise ValueError("use_llm must be True for faithfulness_score_batch")
-
-    if llm is None:
-        raise ValueError("llm is required for faithfulness_score_batch")
-
-    def _score_single(args) -> float:
-        """Score single query-answer-context triplet."""
-        query, answer, contexts = args
-        try:
-            return faithfulness_score(
-                query=query,
-                answer=answer,
-                context=contexts,
-                llm=llm,
-                use_llm=True,
-                model=model,
-            )
-        except TypeError as e:
-            return _NEUTRAL_FAITHFULNESS_SCORE
-        except RuntimeError as e:
-            return _NEUTRAL_FAITHFULNESS_SCORE
-
-    executor = _batch_executor_factory(batch_size=batch_size)
-    return executor.execute(
-        _score_single,
-        list(zip(queries, answers, contexts_list)),
-        default_score=_NEUTRAL_FAITHFULNESS_SCORE,
+    items = list(zip(queries, answers, chunks_list))
+    return _generic_batch_score(
+        items,
+        score_fn,
+        _DEFAULT_RELEVANCE_SCORE,
+        batch_size=batch_size,
+        show_progress=True,
+        rate_limiter=rate_limiter,
     )
 
 
@@ -902,6 +722,7 @@ def answer_correctness_score_batch(
     use_llm: bool = True,
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> list[float]:
     """Batch evaluate answer correctness with API-level parallelism.
 
@@ -938,26 +759,23 @@ def answer_correctness_score_batch(
     if llm is None:
         raise ValueError("llm is required for answer_correctness_score_batch")
 
-    def _score_single(args) -> float:
-        """Score single query-answer pair."""
+    def score_fn(args) -> float:
+        """Scoring function for generic batch helper."""
         query, answer, expected_answer = args
-        try:
-            return answer_correctness_score(
-                query=query,
-                answer=answer,
-                expected_answer=expected_answer,
-                llm=llm,
-                use_llm=True,
-                model=model,
-            )
-        except TypeError as e:
-            return _DEFAULT_CORRECTNESS_SCORE
-        except RuntimeError as e:
-            return _DEFAULT_CORRECTNESS_SCORE
+        return answer_correctness_score(
+            query=query,
+            answer=answer,
+            expected_answer=expected_answer,
+            llm=llm,
+            use_llm=True,
+            model=model,
+        )
 
-    executor = _batch_executor_factory(batch_size=batch_size)
-    return executor.execute(
-        _score_single,
-        list(zip(queries, answers, expected_answers)),
-        default_score=_DEFAULT_CORRECTNESS_SCORE,
+    items = list(zip(queries, answers, expected_answers))
+    return _generic_batch_score(
+        items,
+        score_fn,
+        _DEFAULT_CORRECTNESS_SCORE,
+        batch_size=batch_size,
+        rate_limiter=rate_limiter,
     )

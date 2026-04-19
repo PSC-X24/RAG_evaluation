@@ -2,7 +2,7 @@
 
 This module provides the E2GraphRagsEvaluator class that evaluates E2GraphRAG
 pipeline outputs using the official Ragas v0.1+ framework metrics (context relevance,
-faithfulness) combined with custom answer correctness evaluation. 
+faithfulness) combined with custom answer correctness evaluation.
 Supports ViDoRe V3 (markdown field) and HotpotQA (dev split) datasets.
 
 Metrics:
@@ -42,7 +42,7 @@ def _get_ragas_metrics():
 
 class _RagasLLMAdapter:
     """Adapter to convert LLMClientBase to RAGAS async LLM interface.
-    
+
     RAGAS expects an async LLM interface, but our LLMClientBase is synchronous.
     This adapter bridges the gap by running sync calls in a thread pool executor.
     Uses duck-typing to be compatible with BaseRagasLLM without inheriting from it.
@@ -55,7 +55,7 @@ class _RagasLLMAdapter:
 
     async def agenerate(self, prompts: list[str]) -> list[str]:
         """Generate completions asynchronously for RAGAS metrics.
-        
+
         Runs sync LLM calls in a thread pool executor for non-blocking async execution.
         This implements the RAGAS LLM interface.
         """
@@ -93,7 +93,7 @@ class E2GraphRagsEvaluator:
 
     Evaluates E2GraphRAG pipeline outputs using RAGAS framework:
     1. Context Relevance (RAGAS official metric)
-    2. Faithfulness (RAGAS official metric)  
+    2. Faithfulness (RAGAS official metric)
     3. Answer Correctness (custom metric for domain-specific evaluation)
 
     Supports ViDoRe V3 (markdown field) and HotpotQA (dev split) datasets.
@@ -136,7 +136,10 @@ class E2GraphRagsEvaluator:
         context: list[Chunk],
         expected_answer: str | None = None,
     ) -> dict[str, float]:
-        """Evaluate single query-answer-context triplet using RAGAS metrics.
+        """Evaluate single query-answer-context triplet using RAGAS metrics (sync).
+
+        This is a synchronous wrapper. For use within async contexts,
+        call async_evaluate_answer() instead.
 
         Args:
             query: User question.
@@ -155,6 +158,36 @@ class E2GraphRagsEvaluator:
                 [context],
                 [expected_answer] if expected_answer is not None else None,
             )
+        )
+        return results[0]
+
+    async def async_evaluate_answer(
+        self,
+        query: str,
+        answer: str,
+        context: list[Chunk],
+        expected_answer: str | None = None,
+    ) -> dict[str, float]:
+        """Evaluate single query-answer-context triplet using RAGAS metrics (async).
+
+        This is an asynchronous variant. Use this when already in an async context.
+        For synchronous code, call evaluate_answer() instead.
+
+        Args:
+            query: User question.
+            answer: Generated answer to evaluate.
+            context: Retrieved chunks shown as context.
+            expected_answer: Ground-truth answer (optional for Answer Correctness).
+
+        Returns:
+            Dictionary with keys: context_relevance, faithfulness, answer_correctness.
+            answer_correctness is 0.0 if expected_answer is None.
+        """
+        results = await self.evaluate_batch_async(
+            [query],
+            [answer],
+            [context],
+            [expected_answer] if expected_answer is not None else None,
         )
         return results[0]
 
@@ -213,7 +246,12 @@ class E2GraphRagsEvaluator:
         )
 
         # Custom answer correctness in thread pool
-        loop = asyncio.get_event_loop()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # No running loop, create new one
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
         if expected_answers is not None:
             expected_answers_clean = [exp or "" for exp in expected_answers]
             correctness_task = loop.run_in_executor(
@@ -257,7 +295,7 @@ class E2GraphRagsEvaluator:
         self, queries: list[str], contexts_list: list[list[str]]
     ) -> list[float]:
         """Evaluate context relevance using RAGAS metric (concurrent evaluation).
-        
+
         Evaluates all queries in parallel using asyncio.gather() for optimal performance.
         """
         context_relevance, _ = _get_ragas_metrics()
@@ -279,7 +317,7 @@ class E2GraphRagsEvaluator:
         self, queries: list[str], answers: list[str], contexts_list: list[list[str]]
     ) -> list[float]:
         """Evaluate faithfulness using RAGAS metric (concurrent evaluation).
-        
+
         Evaluates all triplets in parallel using asyncio.gather() for optimal performance.
         """
         _, faithfulness = _get_ragas_metrics()
@@ -307,7 +345,8 @@ class E2GraphRagsEvaluator:
         """Evaluate multiple query-answer pairs using RAGAS framework (sync wrapper).
 
         This synchronous wrapper around evaluate_batch_async provides compatibility
-        with code expecting synchronous evaluation.
+        with code expecting synchronous evaluation. For use within async contexts,
+        call async_evaluate_batch() instead.
 
         Args:
             queries: List of user questions.
@@ -324,6 +363,32 @@ class E2GraphRagsEvaluator:
         return asyncio.run(
             self.evaluate_batch_async(queries, answers, contexts_list, expected_answers)
         )
+
+    async def async_evaluate_batch(
+        self,
+        queries: list[str],
+        answers: list[str],
+        contexts_list: list[list[Chunk]],
+        expected_answers: list[str | None] | None = None,
+    ) -> list[dict[str, float]]:
+        """Evaluate multiple query-answer pairs using RAGAS framework (async).
+
+        This asynchronous variant should be used when already in an async context.
+        For synchronous code, call evaluate_batch() instead.
+
+        Args:
+            queries: List of user questions.
+            answers: List of generated answers (same length as queries).
+            contexts_list: List of context chunk lists (same length as queries).
+            expected_answers: List of ground-truth answers or None (same length as queries).
+
+        Returns:
+            List of result dicts with context_relevance, faithfulness, answer_correctness.
+
+        Raises:
+            ValueError: If input lists have mismatched lengths.
+        """
+        return await self.evaluate_batch_async(queries, answers, contexts_list, expected_answers)
 
     @staticmethod
     def map_vidore_v3(item: dict[str, Any]) -> dict[str, Any]:

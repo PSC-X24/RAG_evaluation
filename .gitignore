@@ -14,6 +14,7 @@ env
 .DS_Store
 .github/copilot-instructions.md
 .github/AGENTS.md
+.github/COMPREHENSIVE_DOCUMENTATION.md
 .copilotignore
 config.example.yaml
 
