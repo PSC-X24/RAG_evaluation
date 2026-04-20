@@ -966,9 +966,10 @@ class Retriever:
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)
         # print(f"chunks kept after occurrence ranking: {filtered_res}")
-        if len(filtered_res) < top_k:
+        returned_chunk_count = len({chunk_id for chunk_ids in filtered_res.values() for chunk_id in chunk_ids})
+        if returned_chunk_count != top_k:
             print(
-                f"Warning: occurrence_ranking returned fewer than top_k chunks after filtering; returned {len(filtered_res)} chunks for top_k={top_k}."
+                f"Warning: occurrence_ranking returned fewer than top_k chunks after filtering; returned {returned_chunk_count} chunks for top_k={top_k}."
             )
         return filtered_res
 

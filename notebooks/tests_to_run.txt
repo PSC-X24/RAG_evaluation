@@ -11,9 +11,11 @@ DONE
 DONE
   -> Measure indexing time + retrieval time for classical "document" ordering.
 
+GENERATION DONE
   Show best occurrence tree over 1 test in local or occurrence mode
     -> MEASURE INDEXING TIME without embedding, to show the delta in time
   
+GENERATION DONE
   Test best no entity + best entity with and without rework occurrence ranking
 
   Compare best path (+/- BM25) and local, with the best summary tree mode (don't really care entity / no entity), with legacy on all datasets.

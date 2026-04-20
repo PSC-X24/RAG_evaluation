@@ -168,7 +168,7 @@ class E2GraphRAGConfig:
         options = {
             "summary_tree_clustering_strategy": _expand(
                 self.summary_tree_clustering_strategy,
-                ["document", "k-means", "k-clusters", "entity", "entity-normalized"],
+                ["document", "k-means", "k-clusters", "entity"], # Removed entity-normalized bc it crashed on Vidore Energy (normalization asks for too much memory)
             ),
             "chunk_as_propositions_list": _expand(self.chunk_as_propositions_list, [False, True]),
             "use_hyde_dense": _expand(self.use_hyde_dense, [False, True]),
