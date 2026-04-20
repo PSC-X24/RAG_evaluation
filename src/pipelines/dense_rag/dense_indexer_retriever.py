@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from time import time
+
 import faiss
 import numpy as np
 
@@ -82,7 +84,10 @@ class DenseIndexerRetriever(IndexerRetriever):
         if not valid_chunks:
             raise ValueError("No chunks with valid content to index.")
 
+        timer = time()
         embeddings = self.get_text_embeddings_batch([c.get_content() for c in valid_chunks])
+        print(f"DenseRAG took {time() - timer} to embed all documents.")
+        timer = time()
         arr = np.array(embeddings).astype("float32")
         d = arr.shape[1]
         if self.database.index is None:
@@ -93,6 +98,7 @@ class DenseIndexerRetriever(IndexerRetriever):
         self.database._serialized_chunks.extend(
             [{"content": c.get_content(), "metadata": getattr(c, "metadata", {})} for c in valid_chunks]
         )
+        print(f"DenseRAG took {time() - timer} to finish indexing the embedded chunks.")
 
     def retrieve(self, query: str, top_k: int = 5) -> list[Chunk]:  # type: ignore[override]
         if self.database.index is None or not self._stored_chunks:

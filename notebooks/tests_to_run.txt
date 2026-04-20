@@ -1,0 +1,21 @@
+
+Datasets:
+  All VidoreV3
+
+RAGs:
+  -> Delete all embeddings and measure just EMBEDDING TIME (et indexing time du coup, mais bon c'est à peu près pareil) for the whole document with DenseRAG, on all datasets.
+
+  Show best occurrence tree over 1 test in local or occurrence mode
+    -> MEASURE INDEXING TIME
+  
+  Test best no entity + best entity with and without rework occurrence ranking
+
+  Compare best path (+/- BM25) and local, with the best summary tree mode (don't really care entity / no entity), on all datasets.
+
+  Compare embeddingless methods: path+local, local only, to show improvement. Force return after them. Plot the time/query, number of queries with 0 chunks. Compare retrieval time with pure dense retrieval (API donc long... Mais avoir des embedder en local c'est louche pour du true use case, + anyway c'est payant)
+
+  If we test on occurrence/dense it'll show that it's much better but that's because of embeddings; we can still show difference between dense/occurrence with the different clusterings as a limitation (and compare with denseRAG as well)
+
+
+Metrics:
+  LLM as a judge 0->1, % score 0, delta per question (plot, sorted), indexing time, retrieval time: DENSE SHOULD BE LONGER (since it embeds the query)
