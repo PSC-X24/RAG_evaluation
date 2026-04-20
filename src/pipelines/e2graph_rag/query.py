@@ -185,6 +185,10 @@ class Retriever:
         assert (
             self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1
         ), "reworked_occurrence_summary_epsilon must be in [0, 1]"
+        self._leaf_ids = {
+            key for key in self.appearance_count.keys() if isinstance(key, str) and key.startswith("leaf_")
+        }
+        self._leaf_doc_count = max(1, len(self._leaf_ids))
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -214,6 +218,10 @@ class Retriever:
         self.G = G
         self.index = index
         self.appearance_count = appearance_count
+        self._leaf_ids = {
+            key for key in self.appearance_count.keys() if isinstance(key, str) and key.startswith("leaf_")
+        }
+        self._leaf_doc_count = max(1, len(self._leaf_ids))
         self.inverse_index = self.get_inverse_index()
         self.docs = self.collapse_tree
         self.faiss_index = self._build_faiss_index()
@@ -380,10 +388,10 @@ class Retriever:
         idf_values = []
         total_docs = max(1, len(leaf_ids))
         for term, doc_ids in self.index.items():
-            n = len(doc_ids)
+            n = len({doc_id for doc_id in doc_ids if doc_id in self._leaf_ids})
             if n == 0:
                 continue
-            idf_values.append(np.log((total_docs - n + 0.5) / (n + 0.5)))
+            idf_values.append(np.log1p((total_docs - n + 0.5) / (n + 0.5)))
         avg_idf = float(sum(idf_values)) / float(len(idf_values)) if idf_values else 1.0
 
         k1 = 1.2
@@ -400,8 +408,8 @@ class Retriever:
         if tf == 0:
             return 0.0
 
-        total_docs = len(self.appearance_count)
-        n = len(self.index.get(term, []))
+        total_docs = self._leaf_doc_count
+        n = len({doc_id for doc_id in self.index.get(term, []) if doc_id in self._leaf_ids})
         if n == 0:
             return 0.0
 
@@ -410,7 +418,7 @@ class Retriever:
         dl = sum(counts.values())
         avdl = self._bm25_stats["avg_dl"]
         k = k1 * ((1 - b) + b * (dl / avdl))
-        idf = np.log((total_docs - n + 0.5) / (n + 0.5))
+        idf = np.log1p((total_docs - n + 0.5) / (n + 0.5))
         return idf * ((k1 + 1) * tf) / (k + tf)
 
     def _select_edge_chunk(self, head: str, tail: str):
@@ -421,7 +429,7 @@ class Retriever:
             return None
 
         best_chunk = None
-        best_score = -1
+        best_score = float("-inf")
         for chunk_id in edge_chunks:
             if self.use_bm25_support:
                 score = self._bm25_term_score(head, chunk_id) + self._bm25_term_score(tail, chunk_id)
@@ -434,6 +442,8 @@ class Retriever:
             elif score == best_score and best_chunk is not None:
                 if self._leaf_id_sort_key(chunk_id) < self._leaf_id_sort_key(best_chunk):
                     best_chunk = chunk_id
+        if best_chunk is None:
+            return None
         return best_chunk, best_score
 
     def _build_path_candidate(self, path_nodes: list[str], pair: tuple[str, str], alpha: float, beta: float):
@@ -955,9 +965,10 @@ class Retriever:
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)
         # print(f"chunks kept after occurrence ranking: {filtered_res}")
-        if len(filtered_res) < top_k:
+        returned_chunk_count = len({chunk_id for chunk_ids in filtered_res.values() for chunk_id in chunk_ids})
+        if returned_chunk_count != top_k:
             print(
-                f"Warning: occurrence_ranking returned fewer than top_k chunks after filtering; returned {len(filtered_res)} chunks for top_k={top_k}."
+                f"Warning: occurrence_ranking returned fewer than top_k chunks after filtering; returned {returned_chunk_count} chunks for top_k={top_k}."
             )
         return filtered_res
 
@@ -1012,7 +1023,7 @@ class Retriever:
             shortest_path_k = kwargs.get("shortest_path_k", 4)
         elif use_path:
             # step 2.2 (path): initialize the chunks by path-based retrieval.
-            path_max_len = kwargs.get("path_max_len", 2)
+            path_max_len = kwargs.get("path_max_len", 4)
             paths_per_pair = kwargs.get("paths_per_pair", 2)
             path_alpha = kwargs.get("path_alpha", 1.4)
             path_beta = kwargs.get("path_beta", 0.1)
