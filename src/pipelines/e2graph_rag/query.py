@@ -118,6 +118,7 @@ import os
 from collections import defaultdict
 from copy import deepcopy
 from itertools import combinations
+from time import time
 
 import faiss
 import networkx as nx
@@ -184,6 +185,10 @@ class Retriever:
         assert self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1, (
             "reworked_occurrence_summary_epsilon must be in [0, 1]"
         )
+        self._leaf_ids = {
+            key for key in self.appearance_count.keys() if isinstance(key, str) and key.startswith("leaf_")
+        }
+        self._leaf_doc_count = max(1, len(self._leaf_ids))
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -193,8 +198,12 @@ class Retriever:
         self.overlap = kwargs.get("overlap", 100)
         self.tokenizer = tokenizer
         self.embedder = get_embedder()
+        timer = time()
         self._bm25_stats = self._compute_bm25_stats() if self.use_bm25_support else {"scale": 1.0}
+        print(f"BM25 stats computed in {time() - timer:.2f} seconds.")
+        timer = time()
         self.faiss_index = self._build_faiss_index()
+        print(f"FAISS index built in {time() - timer:.2f} seconds.")
 
     def __del__(self):
         """Ensure proper cleanup of resources avoid the memory leak."""
@@ -213,6 +222,10 @@ class Retriever:
         self.G = G
         self.index = index
         self.appearance_count = appearance_count
+        self._leaf_ids = {
+            key for key in self.appearance_count.keys() if isinstance(key, str) and key.startswith("leaf_")
+        }
+        self._leaf_doc_count = max(1, len(self._leaf_ids))
         self.inverse_index = self.get_inverse_index()
         self.docs = self.collapse_tree
         self.faiss_index = self._build_faiss_index()
@@ -288,7 +301,7 @@ class Retriever:
                     print(f"Failed to load FAISS index cache: {e}; rebuilding.")
         print("Building FAISS index over the collapsed tree...")
         docs = self.collapse_tree
-        doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document", to_cache=False)
+        doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document", to_cache=True)
         # print("doc_embeds examples", doc_embeds[0:5][0:5])
         # print("doc_embeds shape", doc_embeds.shape)
         vector_database = faiss.IndexFlatIP(doc_embeds.shape[1])
@@ -376,10 +389,10 @@ class Retriever:
         idf_values = []
         total_docs = max(1, len(leaf_ids))
         for term, doc_ids in self.index.items():
-            n = len(doc_ids)
+            n = len({doc_id for doc_id in doc_ids if doc_id in self._leaf_ids})
             if n == 0:
                 continue
-            idf_values.append(np.log((total_docs - n + 0.5) / (n + 0.5)))
+            idf_values.append(np.log1p((total_docs - n + 0.5) / (n + 0.5)))
         avg_idf = float(sum(idf_values)) / float(len(idf_values)) if idf_values else 1.0
 
         k1 = 1.2
@@ -396,8 +409,8 @@ class Retriever:
         if tf == 0:
             return 0.0
 
-        total_docs = len(self.appearance_count)
-        n = len(self.index.get(term, []))
+        total_docs = self._leaf_doc_count
+        n = len({doc_id for doc_id in self.index.get(term, []) if doc_id in self._leaf_ids})
         if n == 0:
             return 0.0
 
@@ -406,7 +419,7 @@ class Retriever:
         dl = sum(counts.values())
         avdl = self._bm25_stats["avg_dl"]
         k = k1 * ((1 - b) + b * (dl / avdl))
-        idf = np.log((total_docs - n + 0.5) / (n + 0.5))
+        idf = np.log1p((total_docs - n + 0.5) / (n + 0.5))
         return idf * ((k1 + 1) * tf) / (k + tf)
 
     def _select_edge_chunk(self, head: str, tail: str):
@@ -417,7 +430,7 @@ class Retriever:
             return None
 
         best_chunk = None
-        best_score = -1
+        best_score = float("-inf")
         for chunk_id in edge_chunks:
             if self.use_bm25_support:
                 score = self._bm25_term_score(head, chunk_id) + self._bm25_term_score(tail, chunk_id)
@@ -430,6 +443,8 @@ class Retriever:
             elif score == best_score and best_chunk is not None:
                 if self._leaf_id_sort_key(chunk_id) < self._leaf_id_sort_key(best_chunk):
                     best_chunk = chunk_id
+        if best_chunk is None:
+            return None
         return best_chunk, best_score
 
     def _build_path_candidate(self, path_nodes: list[str], pair: tuple[str, str], alpha: float, beta: float):

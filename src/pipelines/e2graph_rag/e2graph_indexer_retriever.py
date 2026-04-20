@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from time import time
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -9,7 +10,7 @@ import networkx as nx
 from transformers import AutoTokenizer, Pipeline
 
 from src.components.augmentation.propositions import PropositionExtractor
-from src.components.chunking import BaselineChunker, tokenizer_mistral_7b
+from src.components.chunking import tokenizer_mistral_7b
 from src.components.inference.llm_client import get_default_llm
 from src.core.architecture.chunking import Chunk
 from src.core.architecture.index_retrieve import Database, IndexerRetriever
@@ -113,6 +114,8 @@ class E2GraphDatabase(Database):
         strategy: str,
         use_cache=False,
     ):
+        timer = time()
+        print("Building the summary tree...")
         self.summary_tree.build_summary_tree(
             text_chunks,
             llm,
@@ -123,11 +126,13 @@ class E2GraphDatabase(Database):
             recycle_cache=use_cache,
             cache_folder=self.cache_folder,
         )
-        print("Summary tree built. Now building entity graph...")
+        print(f"Summary tree built in {time() - timer:.2f} seconds. Now building entity graph...")
+        timer2 = time()
         self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
-        print("Entity graph built.")
+        print(f"Entity graph built in {time() - timer2:.2f} seconds.")
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
+        print(f"Database build complete in {time() - timer:.2f} seconds.")
 
     def serialize(self) -> bytes:
         """Serialize the database to a savable binary format."""
@@ -286,7 +291,6 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.use_cache = authorize_cache_recycling
 
         text_chunks = [chunk.content for chunk in chunks_to_index]
-
         self.database.build_database(
             text_chunks,
             llm=self.llm,
@@ -296,8 +300,10 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             use_cache=authorize_cache_recycling,
             strategy=self.strategy,
         )
-
+        timer = time()
+        print("Initializing retriever with the built database...")
         self.initialize_retriever()
+        print(f"Retriever initialized in {time() - timer:.2f} seconds.")
 
     def _apply_small_to_big(self, chunks: list[Chunk]) -> list[Chunk]:
         """Expand retrieved proposition leaves back to their full parent chunk.
@@ -377,26 +383,3 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             raise ValueError("No chunks retrieved for the given query.")
 
         return self._apply_small_to_big(retrieved_chunks)
-
-
-if __name__ == "__main__":
-    nb_of_lines = 20
-
-    with open("tests/fixtures/bible_extract.txt", encoding="utf-8") as f:
-        lines = f.readlines()
-
-    # Join all lines into a single string containing the full file content.
-    full_text = "".join(lines)
-
-    baselineChunker = BaselineChunker()
-    sample_text = baselineChunker._chunk_text(
-        full_text,
-        base_meta={},
-        document_id=1,
-        document_title="The bible",
-        page_span=None,
-    )
-
-    e2graph_indexer_retriever = E2GraphIndexerRetriever(".cache/cache_E2graph_IndexerRetriever_main")
-    e2graph_indexer_retriever.index(sample_text, overlap=baselineChunker.overlap())  # type: ignore
-    e2graph_indexer_retriever.print_database()
