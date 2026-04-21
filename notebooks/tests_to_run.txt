@@ -20,14 +20,20 @@ DONE
     -> better without... at epsilon 0.2. next step at 0.8 to test
     -> Grading a 2nd time to see the difference... None...
 
-
-    -> Also comparing entity and k clusters +/- occurence rework again
+DONE
+    -> Also comparing entity +/- occurence rework again
   Compare best path (+/- BM25) and local, with the best summary tree mode (don't really care entity / no entity), with legacy on all datasets. I changed epsilon to 0.8 for occurence score rework so try that as well.
+
 
     -> éventuellement sur main
   Compare embeddingless (path or local) methods, to show improvement. Force return after them. Plot the time/query / indexing, number of queries with 0 chunks. Compare retrieval time with pure dense retrieval (API donc long... Mais avoir des embedder en local c'est louche pour du true use case, + anyway c'est payant)
     -> Si trop de chunks qui manquent, index Dense over BM25 vectors (tout petit chunk size), (use library de bm25)
+    -> pour l'agentique ou le code par exemple
     -> Ptt faire sur chunks 2x + petit
+
+
+  -> reranking manuel ou léger
+
 
 Metrics:
   LLM as a judge 0->1, % score 0, delta per question (plot, sorted), indexing time, retrieval time: DENSE SHOULD BE LONGER (since it embeds the query)

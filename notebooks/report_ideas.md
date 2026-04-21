@@ -5,7 +5,7 @@
 1. Introduction aux RAG
   -> Thomas
 
-2. State of the art
+2. State of the art + Pourquoi on a besoin d'efficacité
   -> Thomas
 
 3a. Tous les outils d'augmentation qu'on a implémenté / expérimenté
@@ -14,8 +14,8 @@
 3b. Tester referenceSolver / HyDE sur text-text DenseRAG vs text-text DenseRAG vs query-document DenseRAG
   -> Vianney
 
-4. E2G
-  -> Octave/Thomas
+4. E2G (l'intérêt de la méthode etc.)
+  -> Thomas
 
 4b. Les méthodes de base qu'on utilise (et leurs hyperparamètres) (Set what parts of E²G to pick (path - local - occurrence - dense))
   -> Octave
@@ -32,5 +32,11 @@
 8. Tester NDCG@10 / LLM locaux sur tous les datasets
   -> Romain
 
-9. Focus sur l'indexing/retrieval time (si possible, parler de cas d'utilisation concret / oublier de parler des embedders à 0.6B, ou montrer qu'ils sont moins puissants)
+9. Parler des limitations qu'on a eu dans l'évaluation aussi (difficultés inhérentes, avec nos méthodes moyens etc.)
+  -> ?????
+
+10. (optionnel) Ce que donne du rerank +/- manuel
+  -> Octave
+
+11. Focus sur l'indexing/retrieval time (si possible, parler de cas d'utilisation concret / oublier de parler des embedders à 0.6B, ou montrer qu'ils sont moins puissants)
   -> Octave

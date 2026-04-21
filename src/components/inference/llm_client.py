@@ -85,12 +85,12 @@ class _ChatNamespace:
         self._azure_api_key = azure_api_key
         self._azure_model = azure_model
         self._mistral = mistral_client
-        self._rate_limiter = rate_limiter or self._create_rate_limiter()
+        self._rate_limiter = self._create_rate_limiter()
 
     @staticmethod
     def _create_rate_limiter() -> RateLimiter:
         max_calls_env = os.getenv("LLM_CLIENT_MAX_CALLS_PER_SECOND")
-        max_calls_per_second = float(max_calls_env) if max_calls_env else 0.75
+        max_calls_per_second = float(max_calls_env) if max_calls_env else 0.3
         return RateLimiter(max_calls_per_second=max_calls_per_second)
 
     def complete(self, *, model: str, messages: list[dict], **kwargs):
@@ -266,14 +266,14 @@ class LLMPipelineWrapper:
 
     @staticmethod
     def _create_rate_limiter() -> RateLimiter:
-        max_calls_per_second = 0.2
+        max_calls_per_second = 0.5
         return RateLimiter(max_calls_per_second=max_calls_per_second)
 
     def __call__(self, prompt: str):
         content = self.send_request(prompt)
         return [{"generated_text": f"{prompt}{content}"}]
 
-    def send_request(self, prompt: str, retries_left: int = 10) -> str:
+    def send_request(self, prompt: str, retries_left: int = 15) -> str:
         self.rate_limiter.wait_if_needed()
         try:
             response = self.client.chat.complete(
@@ -282,7 +282,7 @@ class LLMPipelineWrapper:
             )
         except Exception as e:
             if retries_left > 0:
-                sleep(0.3)  # Exponential backoff: 0.1s, 0.2s, ..., 1s
+                sleep(2 ** ((20 - retries_left) / 2))  # Exponential backoff: 0.1s, 0.2s, ..., 1s
                 print(f"[WARNING]: LLM call failed with error: {e}. Retrying... ({retries_left} retries left)")
                 return self.send_request(prompt, retries_left - 1)
             else:

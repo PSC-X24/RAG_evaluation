@@ -16,6 +16,10 @@ E²G trees: should be ~350s base; document took 546, k-means 1824???, k-clusters
   -> à part k-clusters, ils ont tous hit la size limit de cluster
   -> variabilité de l'ordre de 200s pour les calls API
 
+# Vidore Finance EN
+
+E²G entity: 12683s tree (presque seulement les 500 summaries qui laggent avec l'API) + 700s entity graph + 130s faiss index.
+
   # Retrieval
 
 # Vidore HR:
@@ -27,3 +31,10 @@ DenseRAG: 682s
 DenseRAG: 631s
 
 E²G dense retrieval: 624s
+
+# Vidore Finance EN
+
+  -> embeddings warmed up:
+E²G local: 26s
+E²G occurrence: instant (6s)
+E²G path: 13s; mais path+BM25 = 730s

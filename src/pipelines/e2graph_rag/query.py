@@ -761,11 +761,31 @@ class Retriever:
 
     def _count_chunks(self, res: dict[str, list[str]]) -> int:
         # count the chunks. now that we separate leaves; not really relevant, but oh
-        return len(res.values())
-        count = 0
+        unique_chunk_ids = set()
         for chunk_ids in res.values():
-            count += len(chunk_ids)
-        return count
+            unique_chunk_ids.update(chunk_ids)
+        return len(unique_chunk_ids)
+
+    def _single_key_for_chunk(self, chunk_id: str, entities: list[str]) -> str:
+        # Assign exactly one deterministic key per chunk.
+        if not chunk_id.startswith("leaf_"):
+            return "__summary__"
+
+        chunk_counts = self.appearance_count.get(chunk_id, {})
+        if not isinstance(chunk_counts, dict):
+            chunk_counts = {}
+
+        candidates = []
+        for entity in entities:
+            if chunk_id in self.index.get(entity, []):
+                candidates.append((int(chunk_counts.get(entity, 0)), entity))
+
+        if not candidates:
+            return ""
+
+        # Highest occurrence first, then lexical tie-break for determinism.
+        candidates.sort(key=lambda x: (-x[0], x[1]))
+        return candidates[0][1]
 
     def entityaware_filter(
         self, candidate_chunks: dict[str, list[str]], entities: list[str], top_k: int
@@ -808,10 +828,8 @@ class Retriever:
         # return the result.
         filtered_res = {}
         for id in top_k_chunk_ids:
-            for entity in entities:
-                if id in self.index.get(entity, []):
-                    filtered_res.setdefault(entity, []).append(id)
-        filtered_res = self.merge_keys(filtered_res)
+            key = self._single_key_for_chunk(id, entities)
+            filtered_res.setdefault(key, []).append(id)
         return filtered_res
 
     def _check_children(self, chunk_id: str, entities: list[str], visited=None) -> int:
@@ -889,7 +907,17 @@ class Retriever:
         self, candidate_chunk_ids: list[str], entities: list[str], top_k: int
     ) -> dict[str, list[str]]:
         # Occurrence-based ranking: score candidates by total query-entity counts.
-        assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
+        if top_k <= 0:
+            return {}
+
+        if not candidate_chunk_ids:
+            return {}
+
+        # Keep candidate ordering stable while removing accidental duplicates.
+        candidate_chunk_ids = list(dict.fromkeys(candidate_chunk_ids))
+        # We cannot return more chunks than available candidates.
+        top_k = min(top_k, len(candidate_chunk_ids))
+
         # no duplicates
         assert len(candidate_chunk_ids) == len(set(candidate_chunk_ids)), (
             "There should be no duplicate chunk ids in candidate_chunk_ids."
@@ -943,17 +971,8 @@ class Retriever:
 
         # Rebuild the result mapping entity_key -> chunk ids.
         for id in filtered_chunk_ids:
-            if id.startswith("leaf_"):
-                # Map leaf ids to entity keys; if no entity matches, keep it under a fallback key.
-                matched = False
-                for entity in entities:
-                    if entity in self.inverse_index.get(id, []):
-                        filtered_res.setdefault(entity, []).append(id)
-                        matched = True
-                if not matched:
-                    filtered_res.setdefault("", []).append(id)
-            else:
-                filtered_res.setdefault("__summary__", []).append(id)
+            key = self._single_key_for_chunk(id, entities)
+            filtered_res.setdefault(key, []).append(id)
 
         # Sanity check: every chosen id must appear in the rebuilt mapping.
         included_ids = set()
@@ -963,8 +982,6 @@ class Retriever:
             "filtered_res is missing some ids from filtered_chunk_ids."
         )
 
-        # Merge entity keys when the same chunk appears under multiple keys.
-        filtered_res = self.merge_keys(filtered_res)
         # print(f"chunks kept after occurrence ranking: {filtered_res}")
         returned_chunk_count = len({chunk_id for chunk_ids in filtered_res.values() for chunk_id in chunk_ids})
         if returned_chunk_count != top_k:
