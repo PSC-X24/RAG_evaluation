@@ -11,15 +11,20 @@ DONE
 DONE
   -> Measure indexing time + retrieval time for classical "document" ordering.
 
-GENERATION DONE
+DONE
   Show best occurrence tree over 1 test in local or occurrence mode
     -> MEASURE INDEXING TIME without embedding, to show the delta in time
   
-GENERATION DONE
+DONE
   Test best no entity + best entity with and without rework occurrence ranking
+    -> better without... at epsilon 0.2. next step at 0.8 to test
+    -> Grading a 2nd time to see the difference... None...
 
-  Compare best path (+/- BM25) and local, with the best summary tree mode (don't really care entity / no entity), with legacy on all datasets.
 
+    -> Also comparing entity and k clusters +/- occurence rework again
+  Compare best path (+/- BM25) and local, with the best summary tree mode (don't really care entity / no entity), with legacy on all datasets. I changed epsilon to 0.8 for occurence score rework so try that as well.
+
+    -> éventuellement sur main
   Compare embeddingless (path or local) methods, to show improvement. Force return after them. Plot the time/query / indexing, number of queries with 0 chunks. Compare retrieval time with pure dense retrieval (API donc long... Mais avoir des embedder en local c'est louche pour du true use case, + anyway c'est payant)
     -> Si trop de chunks qui manquent, index Dense over BM25 vectors (tout petit chunk size), (use library de bm25)
     -> Ptt faire sur chunks 2x + petit

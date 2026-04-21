@@ -72,7 +72,7 @@ from src.utils.inference import RateLimiter
 
 # Thread-safe rate limiter for LLM calls
 # 0.5 calls/sec = ~2.0 second minimum interval between consecutive LLM calls
-_rate_limiter = RateLimiter(max_calls_per_second=0.5)
+_rate_limiter = RateLimiter(max_calls_per_second=0.4)
 
 # Fix random seeds for reproducibility in clustering
 import random
@@ -371,7 +371,7 @@ def build_tree(
         return summarize_leaf(merged_chunks, llm)
 
     completed_leaf = 0
-    leaf_workers = min(64, len(leaf_clusters))
+    leaf_workers = min(32, len(leaf_clusters))
     with ThreadPoolExecutor(max_workers=leaf_workers) as executor:
         futures_to_idx = {
             executor.submit(_summarize_leaf_cluster, cluster_ids): idx for idx, cluster_ids in enumerate(leaf_clusters)
@@ -410,7 +410,7 @@ def build_tree(
         print(f"Clustering done, beginning summarization of {len(summary_clusters)} clusters at level {level}...")
 
         completed_level = 0
-        level_workers = min(64, len(summary_clusters))
+        level_workers = min(32, len(summary_clusters))
         with ThreadPoolExecutor(max_workers=level_workers) as executor:
             futures_to_idx = {
                 executor.submit(_summarize_summary_cluster, cluster_ids): idx

@@ -262,11 +262,11 @@ class LLMPipelineWrapper:
     ):
         self.client = client
         self.model = model
-        self.rate_limiter = rate_limiter or self._create_rate_limiter()
+        self.rate_limiter = self._create_rate_limiter()
 
     @staticmethod
     def _create_rate_limiter() -> RateLimiter:
-        max_calls_per_second = 0.5
+        max_calls_per_second = 0.2
         return RateLimiter(max_calls_per_second=max_calls_per_second)
 
     def __call__(self, prompt: str):
@@ -283,10 +283,12 @@ class LLMPipelineWrapper:
         except Exception as e:
             if retries_left > 0:
                 sleep(0.3)  # Exponential backoff: 0.1s, 0.2s, ..., 1s
+                print(f"[WARNING]: LLM call failed with error: {e}. Retrying... ({retries_left} retries left)")
                 return self.send_request(prompt, retries_left - 1)
             else:
                 print("Max retries reached in LLM call. Raising exception.")
                 raise e
+        print(f"[DEBUG]: LLM response received correctly after {10 - retries_left} retries.")
         return str(response.choices[0].message.content)
 
 

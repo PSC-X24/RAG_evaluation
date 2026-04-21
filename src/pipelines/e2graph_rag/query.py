@@ -181,7 +181,7 @@ class Retriever:
         self.retrieval_start = retrieval_start
         self.use_bm25_support = use_bm25_support_path_retrieval
         self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
-        self.reworked_occurrence_summary_epsilon = kwargs.get("reworked_occurrence_summary_epsilon", 0.2)
+        self.reworked_occurrence_summary_epsilon = 0.8
         assert self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1, (
             "reworked_occurrence_summary_epsilon must be in [0, 1]"
         )
