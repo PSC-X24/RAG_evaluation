@@ -1,9 +1,8 @@
-"""Baseline chunker implementation for Mistral RAG.
+"""Baseline chunker implementation.
 
-This adapts logic from the legacy `mistralRAG.old.py` where documents
-were split either by pages (if provided) or by fixed-size character windows.
-
-Takes a list of SourceDocument objects and returns a list of ChunkedDocument objects.
+Takes a list of SourceDocument objects and returns a list of ChunkedDocument
+objects, splitting either by pages (if provided) or by fixed-size character
+windows.
 """
 
 from __future__ import annotations

@@ -6,7 +6,7 @@
 - Domain models: `from src.core.models import ...` (prefer the package root over `src.core.models.document` and similar submodules when symbols are re-exported there).
 - RAG interfaces: `from src.core.architecture.<snake_case_module> import ...` (for example `chunking`, `rag`, `index_retrieve`, `inference`, `query_augmenter`). You can also use `from src.core.architecture import RAG, Chunker, ...` when re-exports suffice.
 - **Rate limiting:** implementation in `src.utils.inference.rate_limiter`; import **`RateLimiter`** via `from src.utils.inference import RateLimiter` to match the rest of the codebase.
-- **Pipeline packages** (`src.pipelines.dense_rag`, `src.pipelines.e2graph_rag`): implementation modules are **snake_case** (e.g. `dense_rag.py`, `dense_indexer_retriever.py`, `e2graph_rag.py`). Prefer `from src.pipelines.dense_rag import DenseRAG` (package `__init__`) for public entry points.
+- **Pipeline packages** (`src.pipelines.e2graph_rag`): implementation modules are **snake_case** (e.g. `e2graph_rag.py`, `e2graph_indexer_retriever.py`). Prefer `from src.pipelines.e2graph_rag import E2GraphRAG` (package `__init__`) for public entry points.
 - **Evaluation:** `from src.evaluation import RetrievalMetricsEvaluator, binary_score, stub_binary_score, ...` for the stable surface. ``binary_score(..., use_llm=False)`` (default) is a **stub** (no LLM); use ``use_llm=True`` and a real client for judging. ``src.evaluation.metrics`` and other submodules remain valid for granular imports.
 
 ## Naming

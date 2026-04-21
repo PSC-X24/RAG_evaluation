@@ -3,81 +3,35 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from time import time
-from typing import Any
 
 import matplotlib.pyplot as plt
 import networkx as nx
-from transformers import AutoTokenizer, Pipeline
 
-from src.components.augmentation.propositions import PropositionExtractor
 from src.components.chunking import tokenizer_mistral_7b
-from src.components.inference.llm_client import get_default_llm
 from src.core.architecture.chunking import Chunk
 from src.core.architecture.index_retrieve import Database, IndexerRetriever
-from src.pipelines.e2graph_rag.build_summary_tree import build_tree, visualize_summary_tree
-from src.pipelines.e2graph_rag.extract_graph import SpacyExtractor, extract_graph
-from src.pipelines.e2graph_rag.legacy_query import Retriever as LegacyRetriever
+from src.pipelines.e2graph_rag.extract_graph import Extractor, SpacyExtractor, extract_graph
 from src.pipelines.e2graph_rag.query import Retriever
 
 
-class SummaryTree(Database):
-    """A summary tree database structure for storing and retrieving chunks."""
-
-    tree: dict[str, dict] | None = None  # The summary tree structure, with
-    # leaf key in the format of "leaf_{i}"
-    # key format for summaries: summary_{level}_{i}
-
-    def build_summary_tree(
-        self,
-        text_chunks: list[str],
-        llm: Pipeline,
-        tokenizer: AutoTokenizer,
-        overlap: int,
-        merge_num: int,
-        strategy: str,
-        cache_folder: str,
-        recycle_cache=False,
-    ):
-        """Build the summary tree from the text chunks."""
-        print("Building summary tree...")
-        result, execution_time = build_tree(
-            text_chunks,
-            llm,
-            tokenizer,
-            overlap,
-            merge_num,
-            strategy=strategy,
-            recycle_cache=recycle_cache,
-            cache_folder=cache_folder,
-        )
-        self.tree = result  # type: ignore
-
-    def serialize(self) -> bytes:
-        """Serialize the database to a savable binary format."""
-        raise NotImplementedError("Serialization not implemented for Summary_tree.")
-
-    def deserialize(self, data: bytes):
-        """Deserializes the database from a binary format."""
-        raise NotImplementedError("Deserialization not implemented for Summary_tree.")
-
-
 class EntityGraph(Database):
-    """Graph with undirected weighted edge between any two entities that co-occur within the same sentence, where the edge weight reflects their sentence-level co-occurrence frequency."""
+    """Entity co-occurrence graph with per-sentence edges."""
 
-    graph: nx.Graph | None = None  # The entity graph structure.
-    index: dict | None = None  # Mapping from entity to node index in the graph.
-    appearance_count: dict | None = (
-        None  # Mapping from entity to its appearance count in the text and each leaf to the entities it contains.
-    )
+    graph: nx.Graph | None = None
+    index: dict | None = None
+    appearance_count: dict | None = None
 
     def build_graph(
         self,
         text_chunks: list[str],
         cache_folder: str,
-        nlp=SpacyExtractor(),
+        nlp: Extractor | None = None,
         use_cache: bool = False,
     ):
-        (G, index, appearance_count), execution_time = extract_graph(
+        if nlp is None:
+            # Lazy-init: avoid loading / downloading spaCy model at import time.
+            nlp = SpacyExtractor()
+        (G, index, appearance_count), _ = extract_graph(
             text=text_chunks, nlp=nlp, cache_folder=cache_folder, use_cache=use_cache
         )
         self.graph = G
@@ -85,301 +39,134 @@ class EntityGraph(Database):
         self.appearance_count = appearance_count
 
     def serialize(self) -> bytes:
-        """Serialize the database to a savable binary format."""
-        raise NotImplementedError("Serialization not implemented for Entity_graph.")
+        raise NotImplementedError
 
     def deserialize(self, data: bytes):
-        """Deserialize the database from a binary format."""
-        raise NotImplementedError("Deserialization not implemented for Entity_graph.")
+        raise NotImplementedError
+
+
+class LeafStore(Database):
+    """Flat dict of leaves: ``leaf_i`` -> ``{"text": str, "children": None, "parent": None}``.
+
+    Replaces the former summary tree in the embedding-less pipeline: we index
+    the chunks directly as leaves, without any LLM-generated summaries.
+    """
+
+    tree: dict[str, dict] | None = None
+
+    def build(self, text_chunks: list[str]) -> None:
+        self.tree = {
+            f"leaf_{i}": {"text": text, "children": None, "parent": None}
+            for i, text in enumerate(text_chunks)
+        }
+
+    def serialize(self) -> bytes:
+        raise NotImplementedError
+
+    def deserialize(self, data: bytes):
+        raise NotImplementedError
 
 
 class E2GraphDatabase(Database):
-    """Combine all the databases needed for E2graph IndexerRetriever."""
+    """Combine the leaf store and the entity graph needed for retrieval."""
 
-    def __init__(self, cache_folder: str, nlp=SpacyExtractor()):
-        self.summary_tree = SummaryTree()
+    def __init__(self, cache_folder: str, nlp: Extractor | None = None):
+        self.leaf_store = LeafStore()
         self.entity_graph = EntityGraph()
-        self.entity_to_leaf = {}
-        self.leaf_to_entity = {}
+        self.entity_to_leaf: dict = {}
+        self.leaf_to_entity: dict = {}
         self.nlp = nlp
         self.cache_folder = cache_folder
 
-    def build_database(
-        self,
-        text_chunks: list[str],
-        llm: Any,
-        tokenizer: AutoTokenizer,
-        overlap: int,
-        merge_num: int,
-        strategy: str,
-        use_cache=False,
-    ):
+    @property
+    def summary_tree(self) -> LeafStore:
+        return self.leaf_store
+
+    def build_database(self, text_chunks: list[str], use_cache: bool = False):
         timer = time()
-        print("Building the summary tree...")
-        self.summary_tree.build_summary_tree(
-            text_chunks,
-            llm,
-            tokenizer,
-            overlap,
-            merge_num,
-            strategy=strategy,
-            recycle_cache=use_cache,
-            cache_folder=self.cache_folder,
-        )
-        print(f"Summary tree built in {time() - timer:.2f} seconds. Now building entity graph...")
+        self.leaf_store.build(text_chunks)
+        print(f"Leaf store built with {len(text_chunks)} leaves in {time() - timer:.2f}s. Building entity graph...")
         timer2 = time()
         self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
-        print(f"Entity graph built in {time() - timer2:.2f} seconds.")
+        print(f"Entity graph built in {time() - timer2:.2f}s.")
         self.entity_to_leaf = self.entity_graph.appearance_count
         self.leaf_to_entity = self.entity_graph.index
-        print(f"Database build complete in {time() - timer:.2f} seconds.")
+        print(f"Database build complete in {time() - timer:.2f}s.")
 
     def serialize(self) -> bytes:
-        """Serialize the database to a savable binary format."""
-        raise NotImplementedError("Serialization not implemented for E2Graph_database.")
+        raise NotImplementedError
 
     def deserialize(self, data: bytes):
-        """Deserialize the database from a binary format."""
-        raise NotImplementedError("Deserialization not implemented for E2Graph_database.")
+        raise NotImplementedError
 
 
 class E2GraphIndexerRetriever(IndexerRetriever):
-    """E2Graph indexer/retriever with optional proposition-based indexing (small-to-big).
+    """Embedding-less E2Graph indexer/retriever.
 
-    When ``proposition_extractor`` is supplied:
-    - ``index()`` decomposes each chunk into atomic propositions before building
-      the E2Graph database, and stores a ``leaf_id → parent_text`` mapping.
-    - ``retrieve()`` transparently expands retrieved proposition leaves back to
-      their full source chunk (deduplicating when several propositions share the
-      same parent).
-
-    IMPORTANT: Input chunks to ``index()`` should already have pronouns and implicit
-    references resolved. This resolution must be done BEFORE chunking on the full
-    document text to maintain proper context.
-
-    Example pipeline:
-    ```python
-    from src.components.augmentation.reference_resolver import ReferenceResolver
-    from src.components.chunking import BaselineChunker
-
-    # 1. Resolve pronouns on full document (with full context)
-    resolver = ReferenceResolver()
-    resolved_text = resolver.resolve_references(full_document_text)
-
-    # 2. Chunk the resolved text
-    chunker = BaselineChunker()
-    chunks = chunker._chunk_text(resolved_text, ...)
-
-    # 3. Index the resolved chunks
-    e2graph = E2GraphIndexerRetriever(
-        cache_folder_name="...",
-        summary_tree_clustering_strategy="...",
-        use_hyde_dense=False,
-        proposition_extractor=PropositionExtractor(),
-    )
-    e2graph.index(chunks, overlap=chunker.overlap())
-    ```
+    Builds an entity co-occurrence graph from the input chunks and performs
+    graph-based retrieval (path / local / occurrence). No summary tree,
+    FAISS index, embeddings, or HyDE is used.
     """
 
     def __init__(
         self,
         cache_folder_name: str,
-        summary_tree_clustering_strategy: str,
-        use_hyde_dense: bool,
         retrieval_start: str,
-        use_legacy_query: bool = False,
-        use_bm25_support_path_retrieval: bool = True,
+        use_bm25_support_path_retrieval: bool = False,
         use_reworked_occurrence_scoring: bool = False,
-        proposition_extractor: PropositionExtractor | None = None,
     ):
-        self.llm = get_default_llm()
         self.tokenizer = tokenizer_mistral_7b()
         if os.path.isabs(cache_folder_name):
             self.cache_folder = cache_folder_name
         else:
             project_root = Path(__file__).resolve().parents[3]
             self.cache_folder = str(project_root / cache_folder_name)
-        self.database: E2GraphDatabase = E2GraphDatabase(
-            cache_folder=self.cache_folder,
-        )
-        self.strategy = summary_tree_clustering_strategy
-        self.retriever = None  # type: ignore
-        self.use_hyde = use_hyde_dense
+        self.database: E2GraphDatabase = E2GraphDatabase(cache_folder=self.cache_folder)
+        self.retriever: Retriever | None = None
         self.retrieval_start = retrieval_start
-        self.use_legacy_query = use_legacy_query
         self.use_bm25_support_path_retrieval = use_bm25_support_path_retrieval
         self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
-        self.proposition_extractor = proposition_extractor
-        self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
-        # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
-        self._leaf_to_parent: dict[str, str] = {}
+        self.use_cache = False
 
     def print_database(self):
-        """Print the database."""
         nx.draw(self.database.entity_graph.graph, with_labels=True)  # type: ignore
         plt.show()
 
-        visualize_summary_tree(
-            tree=self.database.summary_tree.tree,  # type: ignore
-            show_graph=True,
-            max_text_len=120,
-        )
-
-        # print(self.database.entity_graph.index)
-        # print(self.database.entity_graph.appearance_count)
-
     def initialize_retriever(self):
         """Initialize the retriever with the current database."""
-        retriever_cls = LegacyRetriever if self.use_legacy_query else Retriever
-        self.retriever = retriever_cls(
-            cache_tree=self.database.summary_tree.tree,  # type: ignore
+        nlp = self.database.nlp or SpacyExtractor()
+        self.retriever = Retriever(
+            cache_tree=self.database.leaf_store.tree,  # type: ignore
             G=self.database.entity_graph.graph,  # type: ignore
             index=self.database.entity_graph.index,
             appearance_count=self.database.entity_graph.appearance_count,  # type: ignore
-            nlp=self.database.nlp,
+            nlp=nlp,
             tokenizer=self.tokenizer,
             retrieval_start=self.retrieval_start,
             use_bm25_support_path_retrieval=self.use_bm25_support_path_retrieval,
-            use_hyde=self.use_hyde,
             use_reworked_occurrence_scoring=self.use_reworked_occurrence_scoring,
-            cache_folder=self.cache_folder,
-            use_cache=self.use_cache,
         )
 
     def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
-        """Add the input chunks into its own database.
-
-        NOTE: Input chunks should already have pronouns and implicit references resolved.
-        This should be done on the full document BEFORE chunking using ReferenceResolver.
-        See the example in the docstring of E2GraphIndexerRetriever class.
-
-        When a ``proposition_extractor`` is configured, each chunk is decomposed
-        into atomic propositions (entity-aware). The propositions are what get indexed
-        in E2Graph; ``_leaf_to_parent`` maps each leaf ID back to its original source
-        chunk for small-to-big expansion at retrieval time.
-
-        Args:
-            chunks: The input chunks to be indexed (should have references already resolved).
-            overlap: The number of tokens to overlap between chunks.
-
-        """
-        if self.proposition_extractor is not None:
-            overlap = 0  # No overlap if propositions
-            self._leaf_to_parent.clear()
-            proposition_chunks: list[Chunk] = []
-            leaf_index = 0
-
-            # Use the NLP extractor already present in the database to extract
-            # entities from each chunk. This gives a richer entity list than extracting
-            # from short sentences, and ensures consistency with the E2Graph node vocabulary.
-            nlp = self.database.nlp
-
-            for chunk in chunks:
-                extracted = nlp.naive_extract_graph(chunk.content)
-                entities: list[str] = extracted.get("nouns", [])
-
-                props = self.proposition_extractor.chunk_to_propositions_with_entities(chunk, entities)
-                for prop in props:
-                    self._leaf_to_parent[f"leaf_{leaf_index}"] = chunk.content
-                    leaf_index += 1
-                    proposition_chunks.append(prop)
-
-            chunks_to_index = proposition_chunks
-        else:
-            chunks_to_index = chunks
-
+        """Build the entity graph from the chunks; no summarisation is performed."""
         self.use_cache = authorize_cache_recycling
-
-        text_chunks = [chunk.content for chunk in chunks_to_index]
-        self.database.build_database(
-            text_chunks,
-            llm=self.llm,
-            tokenizer=self.tokenizer,
-            overlap=overlap,
-            merge_num=32,
-            use_cache=authorize_cache_recycling,
-            strategy=self.strategy,
-        )
+        text_chunks = [chunk.content for chunk in chunks]
+        self.database.build_database(text_chunks, use_cache=authorize_cache_recycling)
         timer = time()
         print("Initializing retriever with the built database...")
         self.initialize_retriever()
-        print(f"Retriever initialized in {time() - timer:.2f} seconds.")
-
-    def _apply_small_to_big(self, chunks: list[Chunk]) -> list[Chunk]:
-        """Expand retrieved proposition leaves back to their full parent chunk.
-
-        ``format_res`` preserves leaf-node IDs in ``metadata["leaf_ids"]``,
-        used here for parent lookup (proposition text is unreliable because
-        sequential_merge may stitch adjacent propositions together).
-
-        Rules
-        -----
-        - ``leaf_ids`` present and a matching key exists in ``_leaf_to_parent``
-          → content replaced with parent text.
-        - Multiple propositions sharing the same parent → deduplicated to one chunk.
-        - ``_leaf_to_parent`` empty (normal mode) → chunks returned unchanged.
-        """
-        if not self._leaf_to_parent:
-            return chunks
-
-        expanded: list[Chunk] = []
-        seen: set[str] = set()
-
-        for chunk in chunks:
-            leaf_ids: list[str] = chunk.metadata.get("leaf_ids", [])
-            parent_text: str | None = None
-            for lid in leaf_ids:
-                parent_text = self._leaf_to_parent.get(lid)
-                if parent_text is not None:
-                    break
-
-            if parent_text is None:
-                if chunk.content not in seen:
-                    seen.add(chunk.content)
-                    expanded.append(chunk)
-            else:
-                if parent_text in seen:
-                    continue
-                seen.add(parent_text)
-                expanded.append(
-                    Chunk(
-                        content=parent_text,
-                        metadata={k: v for k, v in chunk.metadata.items() if k not in ("parent_content", "leaf_ids")},
-                        document_id=chunk.document_id,
-                        document_title=chunk.document_title,
-                        page_span=chunk.page_span,
-                    )
-                )
-
-        return expanded
+        print(f"Retriever initialized in {time() - timer:.2f}s.")
 
     def load_database(self, data: bytes):
-        """Load the database from serialized data.
-
-        Args:
-            data: The serialized database data.
-
-        """
         raise NotImplementedError
-        # self.database.deserialize(data)
 
     def retrieve(self, query: str, top_k: int = 25) -> list[Chunk]:
-        """Retrieve in its database according to user query.
-
-        Args:
-            query: The query to retrieve data.
-
-        """
         if self.retriever is None:
-            raise ValueError("Retriever not initialized. index() first.")
-
-        result = self.retriever.query(query, debug=True, shortest_path_k=4, max_chunk_setting=top_k)
-
+            raise ValueError("Retriever not initialized. Call index() first.")
+        result = self.retriever.query(query, debug=False, shortest_path_k=4, max_chunk_setting=top_k)
         if not isinstance(result, dict):
             raise ValueError("Retriever returned invalid result format.")
-
         retrieved_chunks = result["chunks"]
         if not retrieved_chunks:
             raise ValueError("No chunks retrieved for the given query.")
-
-        return self._apply_small_to_big(retrieved_chunks)
+        return retrieved_chunks

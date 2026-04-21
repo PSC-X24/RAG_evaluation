@@ -58,7 +58,7 @@ uv run python main.py
 uv run pytest
 
 # Run a specific test file
-uv run pytest tests/test_llm_client.py
+uv run pytest tests/test_bm25.py
 ```
 
 ### 7. Target layout (`src/`)
@@ -70,16 +70,13 @@ src/
     architecture/        # chunking, index_retrieve, inference, rag, query_augmenter (interfaces)
     models/              # RagDataset, SourceDocument, …
   components/
-    chunking/            # BaselineChunker, PropositionChunker, tokenizer (see src.components.chunking)
-    embedding/           # embedding_client
-    inference/           # llm_client, mistralInference
+    chunking/            # BaselineChunker, tokenizer (see src.components.chunking)
+    inference/           # llm_client (local OpenAI-compatible), LocalLLMInference
     retrieval/
       bm25/
       metadata_filtering/
-    augmentation/        # HyDE, ReferenceResolver, Propositions
   pipelines/
-    dense_rag/           # snake_case modules: dense_rag.py, dense_indexer_retriever.py, …
-    e2graph_rag/         # e2graph_rag.py, e2graph_indexer_retriever.py, …
+    e2graph_rag/         # Embedding-less graph RAG: e2graph_rag.py, e2graph_indexer_retriever.py, …
   datasets/              # datasets use core/models objects
     vidoreV3hr
     vidoreV3energy
@@ -104,4 +101,5 @@ src/
 - Fixed some tests which assumed existing data when not. TODO: add fixtures for meta data filtering tests (which is skipped for now)
 - Core refactor: `architecture` and `document_models` live under `src/core/`; imports use `src.core.architecture` and `src.core.models`.
 - Removed duplicate `core/models/classes.py` in favor of split modules; `RateLimiter` is implemented under `src/utils/inference/` and re-exported from `src.core.models`.
-- Phase 2: chunking, embedding, inference, retrieval, and augmentation live under `src/components/`; pipelines are `dense_rag/` and `e2graph_rag/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for import conventions.
+- Phase 2: chunking, inference, and retrieval live under `src/components/`; only the embedding-less `e2graph_rag/` pipeline remains. See [CONTRIBUTING.md](CONTRIBUTING.md) for import conventions.
+- Phase 3: removed Azure / Mistral API routing and all embedding-based code (DenseRAG, FAISS, summary tree, HyDE, propositions, reference resolver). All LLM calls go to a local OpenAI-compatible server serving a Q4-quantised Qwen3.5-9B (default `http://localhost:8000/v1`, model `Qwen/Qwen3.5-9B`, overridable via `OPENAI_BASE_URL` / `LLM_MODEL`).
