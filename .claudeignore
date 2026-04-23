@@ -1,0 +1,36 @@
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+
+# Build / cache
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Large data and model files
+data/
+*.bin
+*.pt
+*.safetensors
+*.gguf
+*.onnx
+
+# Notebooks (verbose JSON, not source code)
+notebooks/
+
+# HuggingFace and pip caches
+.cache/
+
+# Git internals
+.git/
+
+# Secrets
+.env

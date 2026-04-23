@@ -208,6 +208,8 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
         # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
         self._leaf_to_parent: dict[str, str] = {}
+        # "leaf_i" → (document_id, page_span). Built by index() to restore provenance on retrieved chunks.
+        self._leaf_provenance: dict[str, tuple] = {}
 
     def print_database(self):
         """Print the database."""
@@ -285,6 +287,12 @@ class E2GraphIndexerRetriever(IndexerRetriever):
 
         self.use_cache = authorize_cache_recycling
 
+        # Build leaf-to-provenance map so retrieved chunks can carry correct document_id / page_span.
+        self._leaf_provenance = {
+            f"leaf_{i}": (getattr(c, "document_id", None), getattr(c, "page_span", None))
+            for i, c in enumerate(chunks_to_index)
+        }
+
         text_chunks = [chunk.content for chunk in chunks_to_index]
 
         self.database.build_database(
@@ -298,6 +306,35 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         )
 
         self.initialize_retriever()
+
+    def _restore_provenance(self, chunks: list[Chunk]) -> list[Chunk]:
+        """Restore document_id and page_span from the leaf provenance map built during index().
+
+        E2Graph's format_res creates Chunk objects without provenance. This method
+        uses the first leaf ID in each chunk's metadata to look up the original
+        document_id and page_span so get_labels() returns the correct value.
+        """
+        if not self._leaf_provenance:
+            return chunks
+        restored = []
+        for chunk in chunks:
+            leaf_ids: list[str] = chunk.metadata.get("leaf_ids", [])
+            doc_id, page_span = None, None
+            for lid in leaf_ids:
+                prov = self._leaf_provenance.get(lid)
+                if prov is not None:
+                    doc_id, page_span = prov
+                    break
+            restored.append(
+                Chunk(
+                    content=chunk.content,
+                    metadata=chunk.metadata,
+                    document_id=doc_id,
+                    document_title=chunk.document_title,
+                    page_span=page_span,
+                )
+            )
+        return restored
 
     def _apply_small_to_big(self, chunks: list[Chunk]) -> list[Chunk]:
         """Expand retrieved proposition leaves back to their full parent chunk.
@@ -376,6 +413,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         if not retrieved_chunks:
             raise ValueError("No chunks retrieved for the given query.")
 
+        retrieved_chunks = self._restore_provenance(retrieved_chunks)
         return self._apply_small_to_big(retrieved_chunks)
 
 

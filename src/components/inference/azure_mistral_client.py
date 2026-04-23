@@ -66,6 +66,7 @@ class _ChatNamespace:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self._azure_api_key}",
         }
+        timeout = kwargs.pop("timeout", 300)
         payload: dict = {
             "messages": messages,
             "max_tokens": kwargs.pop("max_tokens", 8192),
@@ -75,7 +76,7 @@ class _ChatNamespace:
         if kwargs.get("temperature") is not None:
             payload["temperature"] = kwargs.pop("temperature")
 
-        resp = self._session.post(url, headers=headers, json=payload, timeout=120)
+        resp = self._session.post(url, headers=headers, json=payload, timeout=timeout)
         resp.raise_for_status()
         data = resp.json()
         content: str | None = data["choices"][0]["message"]["content"]

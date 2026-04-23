@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from tqdm import tqdm
+
 from src.core.models import RagDataset, RagDatasetAnswer, RagDatasetAnswers, SourceDocument
 
 from .chunking import Chunk, Chunker
@@ -183,7 +185,7 @@ class RAG:
         """
         answers_dict = {}
 
-        for question_id, question in dataset.questions.items():
+        for question_id, question in tqdm(dataset.questions.items(), desc="Retrieving answers", unit="q", dynamic_ncols=True):
             # Retrieve chunks for this question
             queries = self.augment_queries(question.question)
             retrieved_chunks = self.retrieve_with_queries(queries, top_k=self.indexer_retriever.top_k)

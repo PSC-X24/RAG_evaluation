@@ -73,11 +73,12 @@ class AzureCohereEmbedding(EmbeddingClientBase):
                         for offset, emb in zip(missing_indices, fresh_embeddings, strict=False):
                             cached[offset] = emb
                         self._cache_flush(missing_texts, normalized_input_type)
-                        print(
-                            f"Batch in {time() - timer:.2f} with {len(missing_texts)}/{len(batch)} missing texts",
-                            end=" ",
-                        )
-                    else:
+                        if len(texts) > 1:
+                            print(
+                                f"Batch in {time() - timer:.2f} with {len(missing_texts)}/{len(batch)} missing texts",
+                                end=" ",
+                            )
+                    elif len(texts) > 1:
                         print("Batch fully cached", end=" ")
 
                     resolved_batch: list[list[float]] = []

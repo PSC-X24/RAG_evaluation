@@ -18,24 +18,20 @@ from __future__ import annotations
 import json
 import logging
 import re
-import sys
-import threading
-import time
 import warnings
 from pathlib import Path
-from typing import Optional
 
 from src.core.architecture.llm_client import LLMClientBase
 from src.core.models import Chunk
-from src.utils.inference import RateLimiter
-from src.evaluation.batch_executor import BatchExecutor, _DEFAULT_BATCH_SIZE, _DEFAULT_RETRY_ATTEMPTS
+from src.evaluation.batch_executor import _DEFAULT_BATCH_SIZE, _DEFAULT_RETRY_ATTEMPTS, BatchExecutor
 from src.evaluation.llm_parsing_utils import (
+    build_messages,
+    format_chunks_text,
+    format_context_from_chunks,
     parse_yes_no,
     parse_yes_no_list,
-    format_chunks_text,
-    build_messages,
-    format_context_from_chunks,
 )
+from src.utils.inference import RateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -46,21 +42,19 @@ _rate_limiter = RateLimiter(max_calls_per_second=0.7)
 
 # Batch executor factory with optional rate limiter (defaults to global for backward compatibility)
 def _batch_executor_factory(
-    batch_size: int = 5,
-    show_progress: bool = False,
-    rate_limiter: Optional[RateLimiter] = None
+    batch_size: int = 5, show_progress: bool = False, rate_limiter: RateLimiter | None = None
 ) -> BatchExecutor:
     """Create BatchExecutor with optional rate limiter override.
-    
+
     Args:
         batch_size: Max concurrent operations.
         show_progress: Whether to display progress bar.
         rate_limiter: Optional RateLimiter instance. If None, uses global _rate_limiter
                       (adaptive rate limiter shared across batch operations).
-    
+
     Returns:
         Configured BatchExecutor instance with coordinator for metrics tracking.
-    
+
     Raises:
         TypeError: If rate_limiter is provided but not a RateLimiter instance.
     """
@@ -76,6 +70,7 @@ def _batch_executor_factory(
         show_progress=show_progress,
     )
 
+
 _PROMPT_DIR = Path(__file__).resolve().parent / "prompt"
 
 # Metric name constants
@@ -84,20 +79,99 @@ FAITHFULNESS = "faithfulness"
 ANSWER_CORRECTNESS = "answer_correctness"
 
 
+class _ChunkAdapter:
+    """Minimal adapter to make string chunks compatible with Chunk interface.
+
+    Used in batch scoring when input chunks are plain strings (e.g., from
+    binary_score_batch). Provides the get_content() method expected by
+    format_context_from_chunks and other scoring functions.
+    """
+
+    def __init__(self, content: str) -> None:
+        """Initialize adapter with string content.
+
+        Args:
+            content: String content to wrap.
+
+        Raises:
+            TypeError: If content is not a string.
+            ValueError: If content is empty.
+        """
+        if not isinstance(content, str):
+            raise TypeError(f"chunk content must be str, got {type(content).__name__}")
+        if not content.strip():
+            raise ValueError("chunk content cannot be empty or whitespace-only")
+        self.content = content
+
+    def get_content(self) -> str:
+        """Return the wrapped string content."""
+        return self.content
+
+
+def _build_chunk_adapters(chunks: list[str]) -> list[_ChunkAdapter]:
+    """Pre-build and validate all chunk adapters before batch processing.
+
+    Validates all chunks upfront and builds adapters with all-or-nothing
+    semantics: either all adapters are built successfully or an exception
+    is raised. This prevents silent data loss from mid-loop adapter creation
+    failures.
+
+    Args:
+        chunks: List of chunk strings to adapt.
+
+    Returns:
+        List of _ChunkAdapter instances wrapping the input strings.
+
+    Raises:
+        TypeError: If chunks is None, not a list, or contains non-string items.
+        ValueError: If any chunk is empty or whitespace-only.
+        RuntimeError: If adapter creation fails for any reason (with context).
+    """
+    # Upfront bounds validation: check type and contents before loop
+    if chunks is None:
+        raise TypeError("chunks cannot be None")
+    if not isinstance(chunks, list):
+        raise TypeError(f"chunks must be list, got {type(chunks).__name__}")
+
+    if not chunks:
+        return []
+
+    # Validate all items are strings before attempting adapter construction
+    for i, chunk in enumerate(chunks):
+        if not isinstance(chunk, str):
+            raise TypeError(f"chunk[{i}] must be str, got {type(chunk).__name__}")
+
+    adapters: list[_ChunkAdapter] = []
+    try:
+        for i, chunk in enumerate(chunks):
+            try:
+                adapters.append(_ChunkAdapter(chunk))
+            except (TypeError, ValueError) as e:
+                raise RuntimeError(f"Failed to build adapter for chunk {i}: {type(e).__name__}: {e}") from e
+    except RuntimeError as e:
+        # Re-raise with additional context about partial failure
+        raise RuntimeError(
+            f"Adapter construction failed after {len(adapters)}/{len(chunks)} chunks. "
+            "Zero adapters will be used (all-or-nothing semantics)."
+        ) from e
+
+    return adapters
+
+
 def _generic_batch_score(
     items: list,
     score_fn,
     default_score: float,
     batch_size: int = _DEFAULT_BATCH_SIZE,
     show_progress: bool = False,
-    rate_limiter: Optional[RateLimiter] = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> list[float]:
     """Generic batch scoring helper for reusable batch execution pattern.
-    
+
     Implements common batch workflow: validation, error handling, progress reporting,
     rate limiting coordination. Used by binary_score_batch, per_chunk_hit_score_batch,
     and answer_correctness_score_batch.
-    
+
     Args:
         items: List of (query, answer, context) tuples to score.
         score_fn: Scoring function that takes a tuple and returns float score.
@@ -105,23 +179,20 @@ def _generic_batch_score(
         batch_size: Max concurrent API calls.
         show_progress: Whether to show progress bar.
         rate_limiter: Optional RateLimiter instance.
-    
+
     Returns:
         List of scores in same order as items.
     """
     if not items:
         return []
-    
+
     def _score_single(item) -> float:
-        """Wrapper with exception handling."""
-        try:
-            return score_fn(item)
-        except (TypeError, RuntimeError) as e:
-            logger.warning(f"Batch scoring failed: {type(e).__name__}: {e}. Using default score {default_score}.")
-            return default_score
-    
+        """Run item scoring and let executor-level retry/backoff handle transient failures."""
+        return score_fn(item)
+
     executor = _batch_executor_factory(batch_size=batch_size, show_progress=show_progress, rate_limiter=rate_limiter)
     return executor.execute(_score_single, items, default_score)
+
 
 # Batch processing constants (batch execution params imported from batch_executor for single source of truth)
 # _DEFAULT_BATCH_SIZE and _DEFAULT_RETRY_ATTEMPTS imported from batch_executor above
@@ -136,8 +207,7 @@ _NEUTRAL_FAITHFULNESS_SCORE = 3.0  # Likert scale neutral value (1-5 range)
 # System prompt templates
 CONTEXT_RELEVANCE_SYSTEM = "Expert information retrieval evaluator. Evaluate based on relevance only."
 FAITHFULNESS_SYSTEM = (
-    "Expert evaluator. Assess whether the answer is supported by context. "
-    "Provide reasoning, then final score."
+    "Expert evaluator. Assess whether the answer is supported by context. Provide reasoning, then final score."
 )
 ANSWER_CORRECTNESS_SYSTEM = (
     "Expert evaluator. Compare answers for factual correctness. "
@@ -151,13 +221,13 @@ def _default_prompt_path() -> Path:
 
 def _load_prompts(path: Path) -> tuple[str, str]:
     """Load prompts from JSON file with error handling.
-    
+
     Args:
         path: Path to JSON file with 'system' and 'user_template' keys.
-    
+
     Returns:
         Tuple of (system_prompt, user_template).
-    
+
     Raises:
         FileNotFoundError: If file does not exist.
         json.JSONDecodeError: If file is not valid JSON.
@@ -172,26 +242,26 @@ def _load_prompts(path: Path) -> tuple[str, str]:
     except json.JSONDecodeError as e:
         logger.error(f"Invalid JSON in prompt file {path}: {e}")
         raise
-    
+
     try:
         system = str(data["system"])
         user_template = str(data["user_template"])
     except KeyError as e:
         logger.error(f"Missing required key in prompt file {path}: {e}")
         raise
-    
+
     return system, user_template
 
 
 def _load_per_chunk_prompts(path: Path) -> tuple[str, str]:
     """Load per-chunk prompts from JSON file with error handling.
-    
+
     Args:
         path: Path to JSON file with 'system_per_chunk' and 'user_template_per_chunk' keys.
-    
+
     Returns:
         Tuple of (system_prompt, user_template).
-    
+
     Raises:
         FileNotFoundError: If file does not exist.
         json.JSONDecodeError: If file is not valid JSON.
@@ -206,14 +276,14 @@ def _load_per_chunk_prompts(path: Path) -> tuple[str, str]:
     except json.JSONDecodeError as e:
         logger.error(f"Invalid JSON in prompt file {path}: {e}")
         raise
-    
+
     try:
         system = str(data["system_per_chunk"])
         user_template = str(data["user_template_per_chunk"])
     except KeyError as e:
         logger.error(f"Missing required key in prompt file {path}: {e}")
         raise
-    
+
     return system, user_template
 
 
@@ -593,21 +663,23 @@ def binary_score_batch(
             "Pass prompt_path= to an existing JSON file, or add the default under src/evaluation/prompt/."
         )
 
+    # Pre-build all chunk adapters upfront to detect invalid chunks before batch processing.
+    # All-or-nothing semantics: either all chunks are valid or an exception is raised.
+    # This prevents silent data loss from mid-loop adapter creation failures.
+    adapter_lists: list[list[_ChunkAdapter]] = []
+    for i, chunks in enumerate(chunks_list):
+        try:
+            adapters = _build_chunk_adapters(chunks)
+            adapter_lists.append(adapters)
+        except (TypeError, ValueError, RuntimeError) as e:
+            raise ValueError(f"Invalid chunks at index {i}: {type(e).__name__}: {e}") from e
+
     def score_fn(args) -> float:
         """Scoring function for generic batch helper."""
-        query, answer, chunks = args
-        # Create minimal Chunk-like adapter for string chunks
-        class ChunkAdapter:
-            def __init__(self, content: str):
-                self.content = content
-            
-            def get_content(self) -> str:
-                return self.content
-        
-        chunk_objs = [ChunkAdapter(c) for c in chunks]
-        return binary_score(query, answer, chunk_objs, llm=llm, use_llm=True, model=model, prompt_path=path)
+        query, answer, chunk_adapters = args
+        return binary_score(query, answer, chunk_adapters, llm=llm, use_llm=True, model=model, prompt_path=path)
 
-    items = list(zip(queries, answers, chunks_list))
+    items = list(zip(queries, answers, adapter_lists))
     return _generic_batch_score(
         items,
         score_fn,
@@ -620,7 +692,7 @@ def binary_score_batch(
 def per_chunk_hit_score_batch(
     queries: list[str],
     answers: list[str],
-    chunks_list: list[list[str]],
+    chunks_list: list[list],
     llm: LLMClientBase,
     *,
     batch_size: int = 16,
@@ -660,6 +732,12 @@ def per_chunk_hit_score_batch(
     if len(queries) == 0:
         return []
 
+    # Normalize: accept Chunk objects or plain strings
+    str_chunks_list = [
+        [c.get_content() if hasattr(c, "get_content") else str(c) for c in chunks]
+        for chunks in chunks_list
+    ]
+
     def score_fn(args) -> float:
         """Scoring function for generic batch helper."""
         query, answer, chunks = args
@@ -673,7 +751,7 @@ def per_chunk_hit_score_batch(
             prompt_path=prompt_path,
         )
 
-    items = list(zip(queries, answers, chunks_list))
+    items = list(zip(queries, answers, str_chunks_list))
     return _generic_batch_score(
         items,
         score_fn,
@@ -682,6 +760,84 @@ def per_chunk_hit_score_batch(
         show_progress=True,
         rate_limiter=rate_limiter,
     )
+
+
+def context_relevance_score_batch(
+    queries: list[str],
+    contexts_list: list[list[Chunk]],
+    llm: LLMClientBase,
+    *,
+    batch_size: int = _DEFAULT_BATCH_SIZE,
+    model: str = "mistral-medium",
+    rate_limiter: RateLimiter | None = None,
+) -> list[float]:
+    """Batch evaluate context relevance (binary 0.0/1.0) with API-level parallelism.
+
+    Args:
+        queries: List of user questions.
+        contexts_list: List of context chunk lists, one per query.
+        llm: LLM client for API calls.
+        batch_size: Max concurrent API calls.
+        model: Chat model ID passed to provider.
+        rate_limiter: Optional RateLimiter instance.
+
+    Returns:
+        List of binary scores (0.0 or 1.0), in same order as inputs.
+    """
+    if len(queries) != len(contexts_list):
+        raise ValueError(f"Length mismatch: queries={len(queries)}, contexts_list={len(contexts_list)}")
+    if len(queries) == 0:
+        return []
+
+    def score_fn(args) -> float:
+        query, ctx = args
+        return context_relevance_score(query=query, context=ctx, llm=llm, use_llm=True, model=model)
+
+    items = list(zip(queries, contexts_list))
+    return _generic_batch_score(items, score_fn, _DEFAULT_RELEVANCE_SCORE, batch_size=batch_size, rate_limiter=rate_limiter)
+
+
+def faithfulness_score_batch(
+    queries: list[str],
+    answers: list[str],
+    contexts_list: list[list[Chunk]],
+    llm: LLMClientBase,
+    *,
+    batch_size: int = _DEFAULT_BATCH_SIZE,
+    model: str = "mistral-medium",
+    rate_limiter: RateLimiter | None = None,
+) -> list[float]:
+    """Batch evaluate faithfulness normalized to [0, 1] with API-level parallelism.
+
+    The underlying faithfulness_score uses a Likert 1-5 scale; this function
+    normalizes to [0, 1] by (score - 1) / 4.
+
+    Args:
+        queries: List of user questions.
+        answers: List of generated answers (same length as queries).
+        contexts_list: List of context chunk lists, one per query.
+        llm: LLM client for API calls.
+        batch_size: Max concurrent API calls.
+        model: Chat model ID passed to provider.
+        rate_limiter: Optional RateLimiter instance.
+
+    Returns:
+        List of scores in [0, 1], in same order as inputs.
+    """
+    if not (len(queries) == len(answers) == len(contexts_list)):
+        raise ValueError(
+            f"Length mismatch: queries={len(queries)}, answers={len(answers)}, contexts_list={len(contexts_list)}"
+        )
+    if len(queries) == 0:
+        return []
+
+    def score_fn(args) -> float:
+        query, answer, ctx = args
+        raw = faithfulness_score(query=query, answer=answer, context=ctx, llm=llm, use_llm=True, model=model)
+        return (raw - 1.0) / 4.0  # normalize Likert 1-5 → [0, 1]
+
+    items = list(zip(queries, answers, contexts_list))
+    return _generic_batch_score(items, score_fn, _DEFAULT_FAITHFULNESS_SCORE, batch_size=batch_size, rate_limiter=rate_limiter)
 
 
 def answer_correctness_score_batch(
