@@ -47,3 +47,4 @@ You seem to be using the pipelines sequentially on GPU. In order to maximize eff
 [llm_judge] scored 62/318 rows for vidorev3_hr__bm25_rag__k5__20260422T003954Z
 [llm_judge] scored 93/318 rows for vidorev3_hr__bm25_rag__k5__20260422T003954Z
 [llm_judge] scored 124/318 rows for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[llm_judge] scored 155/318 rows for vidorev3_hr__bm25_rag__k5__20260422T003954Z
