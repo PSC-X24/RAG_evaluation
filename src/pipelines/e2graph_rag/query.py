@@ -149,6 +149,7 @@ class Retriever:
         use_reworked_occurrence_scoring: bool,
         cache_folder: str | None = None,
         use_cache: bool = False,
+        show_pbar: bool = True,
         **kwargs,
     ) -> None:
         """Initialize the Retriever with the given parameters.
@@ -188,6 +189,7 @@ class Retriever:
         )
         self.cache_folder = cache_folder
         self.use_cache = use_cache
+        self.show_pbar = show_pbar
         # set up the parameters.
         self.device = kwargs.get("device", "cuda:0")
         self.merge_num = kwargs.get("merge_num", 5)
@@ -290,7 +292,13 @@ class Retriever:
                     print(f"Failed to load FAISS index cache: {e}; rebuilding.")
         tqdm.write("Building FAISS index over the collapsed tree...")
         docs = self.collapse_tree
-        with tqdm(total=2, desc="FAISS index", unit="step", leave=False) as faiss_bar:
+        with tqdm(
+            total=2,
+            desc="FAISS index",
+            unit="step",
+            leave=False,
+            disable=not self.show_pbar,
+        ) as faiss_bar:
             doc_embeds = self.embedder.encode(docs, batch_size=64, input_type="search_document")
             faiss_bar.update(1)
             faiss_bar.set_postfix_str("encode done")

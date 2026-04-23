@@ -1,0 +1,20 @@
+{
+  "run_id": "vidorev3_hr__dense_hyde__k7__20260421T233402Z",
+  "created_at": "2026-04-22T00:04:18Z",
+  "stage": "retrieval",
+  "spec": {
+    "run_id": "vidorev3_hr__dense_hyde__k7__20260421T233402Z",
+    "dataset_key": "vidorev3_hr",
+    "rag_variant": "dense_hyde",
+    "top_k": 7,
+    "questions_limit": -1,
+    "max_documents": -1,
+    "max_pages": -1,
+    "show_pbar": false,
+    "use_reference_resolver": false,
+    "use_hyde": true
+  },
+  "dataset_name": "vidore_v3_hr",
+  "n_documents": 14,
+  "n_questions": 318
+}

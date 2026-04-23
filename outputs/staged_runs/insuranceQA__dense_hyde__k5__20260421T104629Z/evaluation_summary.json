@@ -1,0 +1,16 @@
+{
+  "run_id": "insuranceQA__dense_hyde__k5__20260421T104629Z",
+  "evaluated_at": "2026-04-23T05:41:36Z",
+  "dataset_name": "insuranceQA",
+  "n_questions": 62,
+  "summary": {
+    "precision": 0.07096774193548387,
+    "recall": 0.14206989247311827,
+    "f1": 0.0775275736109411,
+    "ndcg": 0.1358640969826977,
+    "mrr": 0.1303763440860215,
+    "map": 0.101836917562724,
+    "hit_rate": 0.1935483870967742,
+    "r_precision": 0.07190860215053764
+  }
+}

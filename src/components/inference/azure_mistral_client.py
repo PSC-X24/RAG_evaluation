@@ -48,17 +48,45 @@ class _ChatNamespace:
         if not azure_available:
             raise RuntimeError("Azure credentials not configured for chat completion.")
 
+        max_attempts = 8
         last_exc: Exception | None = None
-        for attempt in range(1, 5):
+        for attempt in range(1, max_attempts + 1):
             try:
                 return self._azure_complete(messages=messages, **kwargs)
             except Exception as exc:
                 last_exc = exc
-                if attempt < 3:
-                    sleep(0.5 * attempt)
+                if attempt < max_attempts:
+                    sleep(self._retry_delay_seconds(exc, attempt))
                     continue
                 break
         raise RuntimeError(f"Azure chat completion failed after {attempt} attempts: {last_exc}") from last_exc
+
+    @staticmethod
+    def _retry_delay_seconds(exc: Exception, attempt: int) -> float:
+        """Return retry delay in seconds, honoring Azure rate-limit hints.
+
+        Args:
+            exc: Exception raised by the previous request.
+            attempt: Current retry attempt number (1-indexed).
+
+        Returns:
+            Delay in seconds before the next retry.
+        """
+        default_backoff = min(30.0, 1.5**attempt)
+        if not isinstance(exc, requests.HTTPError):
+            return default_backoff
+        response = exc.response
+        if response is None or response.status_code != 429:
+            return default_backoff
+
+        retry_after_header = response.headers.get("Retry-After")
+        if retry_after_header is None:
+            return default_backoff
+        try:
+            retry_after_seconds = float(retry_after_header)
+        except ValueError:
+            return default_backoff
+        return max(0.5, min(60.0, retry_after_seconds))
 
     def _azure_complete(self, *, messages: list[dict], **kwargs) -> ChatResponse:
         url = f"{self._azure_endpoint}/v1/chat/completions"

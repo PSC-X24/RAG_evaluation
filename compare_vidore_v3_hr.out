@@ -1,0 +1,40 @@
+nohup: ignoring input
+╭──────────────────────── ViDoRe v3 HR RAG Comparison ─────────────────────────╮
+│ Dataset: vidore_v3_hr                                                        │
+│ Evaluated questions: 318 (full dataset)                                      │
+│ Questions shown: first 5                                                     │
+│ Shown question ids: qa_vidore_v3_hr_0, qa_vidore_v3_hr_1, qa_vidore_v3_hr_2, │
+│ qa_vidore_v3_hr_3, qa_vidore_v3_hr_4                                         │
+│ top_k: 5                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+'(MaxRetryError("HTTPSConnectionPool(host='huggingface.co', port=443): Max retries exceeded with url: /google/embeddinggemma-300M/resolve/main/modules.json (Caused by SSLError(SSLError(1, '[SSL] passed invalid argument (_ssl.c:2580)')))"), '(Request ID: 3bfccfd5-c2b6-43b5-b941-a3ec93cf3c45)')' thrown while requesting HEAD https://huggingface.co/google/embeddinggemma-300M/resolve/main/./modules.json
+Retrying in 1s [Retry 1/5].
+WARNING: Using cached documents if available. If cache is available but for different settings, it will still be loaded. To change the reference resolver or proposition extractor, or to force reprocessing, set refresh_cache=True.
+Cache is valid. Loading documents from cache...
+Traceback (most recent call last):
+  File "/Data/romain.poggi/RAG_evaluation/src/components/inference/azure_mistral_client.py", line 55, in complete
+    return self._azure_complete(messages=messages, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Data/romain.poggi/RAG_evaluation/src/components/inference/azure_mistral_client.py", line 107, in _azure_complete
+    resp.raise_for_status()
+  File "/Data/romain.poggi/RAG_evaluation/.venv/lib/python3.12/site-packages/requests/models.py", line 1028, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 429 Client Error: Too Many Requests for url: https://mistral-medium-2505-jozlq.eastus2.models.ai.azure.com/v1/chat/completions
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Data/romain.poggi/RAG_evaluation/scripts/compare_vidore_v3_hr.py", line 470, in <module>
+    main()
+  File "/Data/romain.poggi/RAG_evaluation/scripts/compare_vidore_v3_hr.py", line 451, in main
+    dense_rows = _evaluate_pipeline(
+                 ^^^^^^^^^^^^^^^^^^^
+  File "/Data/romain.poggi/RAG_evaluation/scripts/compare_vidore_v3_hr.py", line 277, in _evaluate_pipeline
+    judge_ctx = binary_score(
+                ^^^^^^^^^^^^^
+  File "/Data/romain.poggi/RAG_evaluation/src/evaluation/llm_as_judge.py", line 302, in binary_score
+    resp = llm.chat.complete(model=model, messages=messages)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Data/romain.poggi/RAG_evaluation/src/components/inference/azure_mistral_client.py", line 62, in complete
+    raise RuntimeError(f"Azure chat completion failed after {attempt} attempts: {last_exc}") from last_exc
+RuntimeError: Azure chat completion failed after 8 attempts: 429 Client Error: Too Many Requests for url: https://mistral-medium-2505-jozlq.eastus2.models.ai.azure.com/v1/chat/completions

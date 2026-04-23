@@ -12,10 +12,10 @@ metrics with the project evaluator, and prints per-run plus aggregated results.
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-import sys
 from time import perf_counter
 from typing import Any
 
@@ -24,11 +24,10 @@ from tqdm import tqdm
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.core.models import RagDatasetAnswer, RagDatasetAnswers, SourceDocument
-from src.datasets import VidoreV3ComputerScience, VidoreV3Hr, VidoreV3Industrial, load_documents_from_dataset
-from src.evaluation.evaluator import evaluate_metrics_for_dataset
-from src.pipelines.dense_rag import DenseRAG
-
+from src.core.models import RagDatasetAnswer, RagDatasetAnswers, SourceDocument  # noqa: E402
+from src.datasets import VidoreV3Hr, load_documents_from_dataset  # noqa: E402
+from src.evaluation.evaluator import evaluate_metrics_for_dataset  # noqa: E402
+from src.pipelines.dense_rag import DenseRAG  # noqa: E402
 
 METRIC_NAMES: tuple[str, ...] = (
     "precision",
@@ -101,6 +100,8 @@ def _build_dataset_answers(
     questions_to_run: int,
     max_documents: int,
     max_pages: int,
+    *,
+    show_pbar: bool = True,
 ) -> RagDatasetAnswers:
     """Run DenseRAG for one dataset/k and return answer objects.
 
@@ -130,7 +131,7 @@ def _build_dataset_answers(
         documents = documents[:max_documents]
     documents = _limit_documents_to_first_pages(documents, max_pages=max_pages)
 
-    rag = DenseRAG(top_k=top_k)
+    rag = DenseRAG(top_k=top_k, show_pbar=show_pbar)
     rag.initialize_from_documents(documents)
 
     sampled_questions = dataset_obj.sample_question(m=questions_to_run)
@@ -276,12 +277,22 @@ def parse_args() -> argparse.Namespace:
         default=2,
         help="Maximum pages per document. Use <1 for all pages.",
     )
+    parser.add_argument(
+        "--no-progress",
+        action="store_true",
+        help="Disable tqdm progress bars.",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     """Entry point for the DenseRAG ViDoRe benchmark."""
     args = parse_args()
+    _run_benchmark(args, show_pbar=not args.no_progress)
+
+
+def _run_benchmark(args: argparse.Namespace, *, show_pbar: bool = True) -> None:
+    """Run benchmark loops for each dataset and k value."""
     datasets = [
         # VidoreV3ComputerScience(root="data", download=True, force_download=False),
         VidoreV3Hr(root="data", download=True, force_download=False),
@@ -297,7 +308,13 @@ def main() -> None:
     )
 
     total_runs = len(datasets) * len(k_values)
-    progress = tqdm(total=total_runs, desc="DenseRAG benchmark", unit="run", dynamic_ncols=True)
+    progress = tqdm(
+        total=total_runs,
+        desc="DenseRAG benchmark",
+        unit="run",
+        dynamic_ncols=True,
+        disable=not show_pbar,
+    )
     results: list[BenchmarkRunResult] = []
 
     for dataset in datasets:
@@ -310,6 +327,7 @@ def main() -> None:
                 questions_to_run=args.questions,
                 max_documents=args.max_documents,
                 max_pages=args.max_pages,
+                show_pbar=show_pbar,
             )
             # This computes retrieval metrics using each answer's k value.
             evaluate_metrics_for_dataset(rag_answers, verbose=False)

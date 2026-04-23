@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 from src.components.chunking import BaselineChunker, PropositionChunker
 from src.components.inference.mistral_inference import MistralInference
@@ -32,9 +33,21 @@ class E2GraphRAG(RAG):
         use_bm25_support_path_retrieval: bool = True,
         use_reworked_occurrence_scoring: bool = False,
         chunk_as_propositions_list: bool = False,
+        chunk_size: int = 1024,
+        chunking_strategy: str = "fixed_length",
+        chunker_kwargs: dict[str, Any] | None = None,
+        show_pbar: bool = True,
     ) -> None:
         proposition_extractor = None  # Outdated usage, handled inside documents loading / chunking now.
-        chunker = BaselineChunker() if not chunk_as_propositions_list else PropositionChunker()
+        chunker = (
+            BaselineChunker(
+                chunk_size=chunk_size,
+                strategy=chunking_strategy,
+                **(chunker_kwargs or {}),
+            )
+            if not chunk_as_propositions_list
+            else PropositionChunker()
+        )
         indexer = E2GraphIndexerRetriever(
             cache_folder_name=cache_folder_name,
             summary_tree_clustering_strategy=summary_tree_clustering_strategy,
@@ -44,9 +57,10 @@ class E2GraphRAG(RAG):
             use_bm25_support_path_retrieval=use_bm25_support_path_retrieval,
             use_reworked_occurrence_scoring=use_reworked_occurrence_scoring,
             proposition_extractor=proposition_extractor,
+            show_pbar=show_pbar,
         )
         inference = MistralInference()
-        super().__init__(chunker, indexer, inference)
+        super().__init__(chunker, indexer, inference, show_pbar=show_pbar)
 
 
 class E2GraphRAGConfig:
@@ -216,7 +230,12 @@ class E2GraphRAGConfig:
 
         return resolved_configs
 
-    def generate_rags(self, more_configs: list[E2GraphRAGConfig]) -> Iterator[tuple[E2GraphRAG, bool]]:
+    def generate_rags(
+        self,
+        more_configs: list[E2GraphRAGConfig],
+        *,
+        show_pbar: bool = True,
+    ) -> Iterator[tuple[E2GraphRAG, bool]]:
         """
         Generate E2GraphRAG instances from this config, iterating over None values.
 
@@ -260,6 +279,7 @@ class E2GraphRAGConfig:
                 use_bm25_support_path_retrieval=bool(config.use_bm25_support_path_retrieval),
                 use_reworked_occurrence_scoring=bool(config.use_reworked_occurrence_scoring),
                 chunk_as_propositions_list=bool(config.chunk_as_propositions_list),
+                show_pbar=show_pbar,
             )
 
             rag.config = config  # Attach config to the RAG instance for reference.

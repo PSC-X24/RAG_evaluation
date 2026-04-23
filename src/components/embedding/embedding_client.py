@@ -77,12 +77,13 @@ def get_embedder(verbose: bool = False) -> EmbeddingClient:
     load_dotenv()
     embedding_provider = (os.getenv("EMBEDDING_PROVIDER") or "local_gemma").strip().lower()
     local_model = os.getenv("LOCAL_EMBEDDING_MODEL") or "google/embeddinggemma-300M"
+    local_device = os.getenv("LOCAL_EMBEDDING_DEVICE")
     hf_api_key = os.getenv("HF_API_KEY")
 
     if embedding_provider in {"local", "local_gemma", "gemma"}:
         if verbose:
             print(f"Using local embedding provider with model: {local_model}")
-        return LocalGemmaEmbedding(model_name=local_model, hf_api_key=hf_api_key)
+        return LocalGemmaEmbedding(model_name=local_model, hf_api_key=hf_api_key, device=local_device)
 
     cohere_endpoint = os.getenv("AZURE_COHERE_API_ENDPOINT")
     cohere_key = os.getenv("COHERE_API_KEY")
@@ -90,7 +91,7 @@ def get_embedder(verbose: bool = False) -> EmbeddingClient:
     if not cohere_key or not cohere_endpoint or not cohere_model:
         if verbose:
             print("Azure Cohere configuration not found, switching to local embedding provider.")
-        return LocalGemmaEmbedding(model_name=local_model, hf_api_key=hf_api_key)
+        return LocalGemmaEmbedding(model_name=local_model, hf_api_key=hf_api_key, device=local_device)
     return AzureCohereEmbedding(
         endpoint=cohere_endpoint,
         api_key=cohere_key,

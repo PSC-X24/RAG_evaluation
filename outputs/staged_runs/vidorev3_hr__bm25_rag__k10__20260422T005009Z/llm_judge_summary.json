@@ -1,0 +1,11 @@
+{
+  "run_id": "vidorev3_hr__bm25_rag__k10__20260422T005009Z",
+  "scored_at": "2026-04-23T07:05:37Z",
+  "model": "mistral-medium",
+  "n_questions": 318,
+  "summary": {
+    "context_relevance": 0.9842767295597484,
+    "faithfulness": 1.5062893081761006,
+    "answer_correctness": 0.3522012578616352
+  }
+}

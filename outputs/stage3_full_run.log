@@ -1,0 +1,533 @@
+[evaluation] queued runs: 28
+[evaluation] run 1/28 => insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] starting run_id=insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__dense_base__k3__20260421T102224Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 6/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 12/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 18/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 24/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 30/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 36/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 42/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 48/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 54/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 60/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] prepared 62/62 question entries for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] running metric evaluation for insuranceQA__dense_base__k3__20260421T102224Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] wrote artifacts for insuranceQA__dense_base__k3__20260421T102224Z: per_question=outputs/staged_runs/insuranceQA__dense_base__k3__20260421T102224Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__dense_base__k3__20260421T102224Z/evaluation_summary.json
+[evaluation] completed insuranceQA__dense_base__k3__20260421T102224Z
+[evaluation] run 2/28 => insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] starting run_id=insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__dense_base__k5__20260421T102704Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 6/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 12/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 18/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 24/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 30/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 36/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 42/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 48/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 54/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 60/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] prepared 62/62 question entries for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] running metric evaluation for insuranceQA__dense_base__k5__20260421T102704Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] wrote artifacts for insuranceQA__dense_base__k5__20260421T102704Z: per_question=outputs/staged_runs/insuranceQA__dense_base__k5__20260421T102704Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__dense_base__k5__20260421T102704Z/evaluation_summary.json
+[evaluation] completed insuranceQA__dense_base__k5__20260421T102704Z
+[evaluation] run 3/28 => insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] starting run_id=insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__dense_base__k7__20260421T103123Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 6/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 12/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 18/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 24/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 30/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 36/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 42/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 48/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 54/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 60/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] prepared 62/62 question entries for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] running metric evaluation for insuranceQA__dense_base__k7__20260421T103123Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] wrote artifacts for insuranceQA__dense_base__k7__20260421T103123Z: per_question=outputs/staged_runs/insuranceQA__dense_base__k7__20260421T103123Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__dense_base__k7__20260421T103123Z/evaluation_summary.json
+[evaluation] completed insuranceQA__dense_base__k7__20260421T103123Z
+[evaluation] run 4/28 => insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] starting run_id=insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__dense_base__k10__20260421T103543Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 6/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 12/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 18/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 24/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 30/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 36/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 42/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 48/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 54/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 60/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] prepared 62/62 question entries for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] running metric evaluation for insuranceQA__dense_base__k10__20260421T103543Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] wrote artifacts for insuranceQA__dense_base__k10__20260421T103543Z: per_question=outputs/staged_runs/insuranceQA__dense_base__k10__20260421T103543Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__dense_base__k10__20260421T103543Z/evaluation_summary.json
+[evaluation] completed insuranceQA__dense_base__k10__20260421T103543Z
+[evaluation] run 5/28 => insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] starting run_id=insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__dense_hyde__k3__20260421T104003Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 6/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 12/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 18/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 24/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 30/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 36/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 42/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 48/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 54/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 60/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] prepared 62/62 question entries for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] running metric evaluation for insuranceQA__dense_hyde__k3__20260421T104003Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] wrote artifacts for insuranceQA__dense_hyde__k3__20260421T104003Z: per_question=outputs/staged_runs/insuranceQA__dense_hyde__k3__20260421T104003Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__dense_hyde__k3__20260421T104003Z/evaluation_summary.json
+[evaluation] completed insuranceQA__dense_hyde__k3__20260421T104003Z
+[evaluation] run 6/28 => insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] starting run_id=insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__dense_hyde__k5__20260421T104629Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 6/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 12/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 18/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 24/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 30/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 36/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 42/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 48/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 54/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 60/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] prepared 62/62 question entries for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] running metric evaluation for insuranceQA__dense_hyde__k5__20260421T104629Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] wrote artifacts for insuranceQA__dense_hyde__k5__20260421T104629Z: per_question=outputs/staged_runs/insuranceQA__dense_hyde__k5__20260421T104629Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__dense_hyde__k5__20260421T104629Z/evaluation_summary.json
+[evaluation] completed insuranceQA__dense_hyde__k5__20260421T104629Z
+[evaluation] run 7/28 => insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] starting run_id=insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__dense_hyde__k7__20260421T105255Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 6/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 12/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 18/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 24/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 30/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 36/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 42/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 48/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 54/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 60/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] prepared 62/62 question entries for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] running metric evaluation for insuranceQA__dense_hyde__k7__20260421T105255Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] wrote artifacts for insuranceQA__dense_hyde__k7__20260421T105255Z: per_question=outputs/staged_runs/insuranceQA__dense_hyde__k7__20260421T105255Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__dense_hyde__k7__20260421T105255Z/evaluation_summary.json
+[evaluation] completed insuranceQA__dense_hyde__k7__20260421T105255Z
+[evaluation] run 8/28 => insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] starting run_id=insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__dense_hyde__k10__20260421T105922Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 6/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 12/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 18/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 24/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 30/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 36/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 42/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 48/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 54/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 60/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] prepared 62/62 question entries for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] running metric evaluation for insuranceQA__dense_hyde__k10__20260421T105922Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] wrote artifacts for insuranceQA__dense_hyde__k10__20260421T105922Z: per_question=outputs/staged_runs/insuranceQA__dense_hyde__k10__20260421T105922Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__dense_hyde__k10__20260421T105922Z/evaluation_summary.json
+[evaluation] completed insuranceQA__dense_hyde__k10__20260421T105922Z
+[evaluation] run 9/28 => insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] starting run_id=insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__bm25_rag__k3__20260421T110549Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 6/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 12/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 18/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 24/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 30/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 36/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 42/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 48/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 54/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 60/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] prepared 62/62 question entries for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] running metric evaluation for insuranceQA__bm25_rag__k3__20260421T110549Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] wrote artifacts for insuranceQA__bm25_rag__k3__20260421T110549Z: per_question=outputs/staged_runs/insuranceQA__bm25_rag__k3__20260421T110549Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__bm25_rag__k3__20260421T110549Z/evaluation_summary.json
+[evaluation] completed insuranceQA__bm25_rag__k3__20260421T110549Z
+[evaluation] run 10/28 => insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] starting run_id=insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__bm25_rag__k5__20260421T111425Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 6/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 12/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 18/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 24/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 30/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 36/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 42/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 48/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 54/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 60/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] prepared 62/62 question entries for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] running metric evaluation for insuranceQA__bm25_rag__k5__20260421T111425Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] wrote artifacts for insuranceQA__bm25_rag__k5__20260421T111425Z: per_question=outputs/staged_runs/insuranceQA__bm25_rag__k5__20260421T111425Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__bm25_rag__k5__20260421T111425Z/evaluation_summary.json
+[evaluation] completed insuranceQA__bm25_rag__k5__20260421T111425Z
+[evaluation] run 11/28 => insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] starting run_id=insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__bm25_rag__k7__20260421T112300Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 6/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 12/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 18/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 24/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 30/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 36/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 42/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 48/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 54/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 60/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] prepared 62/62 question entries for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] running metric evaluation for insuranceQA__bm25_rag__k7__20260421T112300Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] wrote artifacts for insuranceQA__bm25_rag__k7__20260421T112300Z: per_question=outputs/staged_runs/insuranceQA__bm25_rag__k7__20260421T112300Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__bm25_rag__k7__20260421T112300Z/evaluation_summary.json
+[evaluation] completed insuranceQA__bm25_rag__k7__20260421T112300Z
+[evaluation] run 12/28 => insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] starting run_id=insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__bm25_rag__k10__20260421T113133Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 6/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 12/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 18/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 24/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 30/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 36/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 42/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 48/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 54/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 60/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] prepared 62/62 question entries for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] running metric evaluation for insuranceQA__bm25_rag__k10__20260421T113133Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] wrote artifacts for insuranceQA__bm25_rag__k10__20260421T113133Z: per_question=outputs/staged_runs/insuranceQA__bm25_rag__k10__20260421T113133Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__bm25_rag__k10__20260421T113133Z/evaluation_summary.json
+[evaluation] completed insuranceQA__bm25_rag__k10__20260421T113133Z
+[evaluation] run 13/28 => insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] starting run_id=insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__e2graph_base__k3__20260421T130110Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 6/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 12/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 18/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 24/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 30/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 36/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 42/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 48/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 54/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 60/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] prepared 62/62 question entries for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] running metric evaluation for insuranceQA__e2graph_base__k3__20260421T130110Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] wrote artifacts for insuranceQA__e2graph_base__k3__20260421T130110Z: per_question=outputs/staged_runs/insuranceQA__e2graph_base__k3__20260421T130110Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__e2graph_base__k3__20260421T130110Z/evaluation_summary.json
+[evaluation] completed insuranceQA__e2graph_base__k3__20260421T130110Z
+[evaluation] run 14/28 => insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] starting run_id=insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__e2graph_base__k5__20260421T145926Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 6/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 12/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 18/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 24/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 30/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 36/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 42/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 48/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 54/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 60/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] prepared 62/62 question entries for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] running metric evaluation for insuranceQA__e2graph_base__k5__20260421T145926Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] wrote artifacts for insuranceQA__e2graph_base__k5__20260421T145926Z: per_question=outputs/staged_runs/insuranceQA__e2graph_base__k5__20260421T145926Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__e2graph_base__k5__20260421T145926Z/evaluation_summary.json
+[evaluation] completed insuranceQA__e2graph_base__k5__20260421T145926Z
+[evaluation] run 15/28 => insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] starting run_id=insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__e2graph_base__k7__20260421T170624Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 6/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 12/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 18/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 24/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 30/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 36/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 42/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 48/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 54/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 60/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] prepared 62/62 question entries for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] running metric evaluation for insuranceQA__e2graph_base__k7__20260421T170624Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] wrote artifacts for insuranceQA__e2graph_base__k7__20260421T170624Z: per_question=outputs/staged_runs/insuranceQA__e2graph_base__k7__20260421T170624Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__e2graph_base__k7__20260421T170624Z/evaluation_summary.json
+[evaluation] completed insuranceQA__e2graph_base__k7__20260421T170624Z
+[evaluation] run 16/28 => insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] starting run_id=insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] loading answers from outputs/staged_runs/insuranceQA__e2graph_base__k10__20260421T190448Z/answers.jsonl
+[evaluation] loaded 62 answer rows for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 6/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 12/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 18/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 24/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 30/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 36/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 42/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 48/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 54/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 60/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] prepared 62/62 question entries for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] running metric evaluation for insuranceQA__e2graph_base__k10__20260421T190448Z on dataset=insuranceQA
+[evaluation] metric computation finished for insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] wrote artifacts for insuranceQA__e2graph_base__k10__20260421T190448Z: per_question=outputs/staged_runs/insuranceQA__e2graph_base__k10__20260421T190448Z/evaluation_per_question.jsonl summary=outputs/staged_runs/insuranceQA__e2graph_base__k10__20260421T190448Z/evaluation_summary.json
+[evaluation] completed insuranceQA__e2graph_base__k10__20260421T190448Z
+[evaluation] run 17/28 => vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] starting run_id=vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__dense_base__k3__20260421T211710Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] running metric evaluation for vidorev3_hr__dense_base__k3__20260421T211710Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] wrote artifacts for vidorev3_hr__dense_base__k3__20260421T211710Z: per_question=outputs/staged_runs/vidorev3_hr__dense_base__k3__20260421T211710Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__dense_base__k3__20260421T211710Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__dense_base__k3__20260421T211710Z
+[evaluation] run 18/28 => vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] starting run_id=vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__dense_base__k5__20260421T213617Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] running metric evaluation for vidorev3_hr__dense_base__k5__20260421T213617Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] wrote artifacts for vidorev3_hr__dense_base__k5__20260421T213617Z: per_question=outputs/staged_runs/vidorev3_hr__dense_base__k5__20260421T213617Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__dense_base__k5__20260421T213617Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__dense_base__k5__20260421T213617Z
+[evaluation] run 19/28 => vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] starting run_id=vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__dense_base__k7__20260421T215622Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] running metric evaluation for vidorev3_hr__dense_base__k7__20260421T215622Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] wrote artifacts for vidorev3_hr__dense_base__k7__20260421T215622Z: per_question=outputs/staged_runs/vidorev3_hr__dense_base__k7__20260421T215622Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__dense_base__k7__20260421T215622Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__dense_base__k7__20260421T215622Z
+[evaluation] run 20/28 => vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] starting run_id=vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__dense_base__k10__20260421T221441Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] running metric evaluation for vidorev3_hr__dense_base__k10__20260421T221441Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] wrote artifacts for vidorev3_hr__dense_base__k10__20260421T221441Z: per_question=outputs/staged_runs/vidorev3_hr__dense_base__k10__20260421T221441Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__dense_base__k10__20260421T221441Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__dense_base__k10__20260421T221441Z
+[evaluation] run 21/28 => vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] starting run_id=vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__dense_hyde__k3__20260421T223300Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] running metric evaluation for vidorev3_hr__dense_hyde__k3__20260421T223300Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] wrote artifacts for vidorev3_hr__dense_hyde__k3__20260421T223300Z: per_question=outputs/staged_runs/vidorev3_hr__dense_hyde__k3__20260421T223300Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__dense_hyde__k3__20260421T223300Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[evaluation] run 22/28 => vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] starting run_id=vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__dense_hyde__k5__20260421T230330Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] running metric evaluation for vidorev3_hr__dense_hyde__k5__20260421T230330Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] wrote artifacts for vidorev3_hr__dense_hyde__k5__20260421T230330Z: per_question=outputs/staged_runs/vidorev3_hr__dense_hyde__k5__20260421T230330Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__dense_hyde__k5__20260421T230330Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[evaluation] run 23/28 => vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] starting run_id=vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__dense_hyde__k7__20260421T233402Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] running metric evaluation for vidorev3_hr__dense_hyde__k7__20260421T233402Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] wrote artifacts for vidorev3_hr__dense_hyde__k7__20260421T233402Z: per_question=outputs/staged_runs/vidorev3_hr__dense_hyde__k7__20260421T233402Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__dense_hyde__k7__20260421T233402Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[evaluation] run 24/28 => vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] starting run_id=vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__dense_hyde__k10__20260422T000422Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] running metric evaluation for vidorev3_hr__dense_hyde__k10__20260422T000422Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] wrote artifacts for vidorev3_hr__dense_hyde__k10__20260422T000422Z: per_question=outputs/staged_runs/vidorev3_hr__dense_hyde__k10__20260422T000422Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__dense_hyde__k10__20260422T000422Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[evaluation] run 25/28 => vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] starting run_id=vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__bm25_rag__k3__20260422T003447Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] running metric evaluation for vidorev3_hr__bm25_rag__k3__20260422T003447Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] wrote artifacts for vidorev3_hr__bm25_rag__k3__20260422T003447Z: per_question=outputs/staged_runs/vidorev3_hr__bm25_rag__k3__20260422T003447Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__bm25_rag__k3__20260422T003447Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[evaluation] run 26/28 => vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] starting run_id=vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__bm25_rag__k5__20260422T003954Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] running metric evaluation for vidorev3_hr__bm25_rag__k5__20260422T003954Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] wrote artifacts for vidorev3_hr__bm25_rag__k5__20260422T003954Z: per_question=outputs/staged_runs/vidorev3_hr__bm25_rag__k5__20260422T003954Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__bm25_rag__k5__20260422T003954Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[evaluation] run 27/28 => vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] starting run_id=vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__bm25_rag__k7__20260422T004501Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] running metric evaluation for vidorev3_hr__bm25_rag__k7__20260422T004501Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] wrote artifacts for vidorev3_hr__bm25_rag__k7__20260422T004501Z: per_question=outputs/staged_runs/vidorev3_hr__bm25_rag__k7__20260422T004501Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__bm25_rag__k7__20260422T004501Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[evaluation] run 28/28 => vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] starting run_id=vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] loading answers from outputs/staged_runs/vidorev3_hr__bm25_rag__k10__20260422T005009Z/answers.jsonl
+[evaluation] loaded 318 answer rows for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 31/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 62/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 93/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 124/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 155/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 186/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 217/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 248/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 279/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 310/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] prepared 318/318 question entries for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] running metric evaluation for vidorev3_hr__bm25_rag__k10__20260422T005009Z on dataset=vidore_v3_hr
+[evaluation] metric computation finished for vidorev3_hr__bm25_rag__k10__20260422T005009Z
+[evaluation] wrote artifacts for vidorev3_hr__bm25_rag__k10__20260422T005009Z: per_question=outputs/staged_runs/vidorev3_hr__bm25_rag__k10__20260422T005009Z/evaluation_per_question.jsonl summary=outputs/staged_runs/vidorev3_hr__bm25_rag__k10__20260422T005009Z/evaluation_summary.json
+[evaluation] completed vidorev3_hr__bm25_rag__k10__20260422T005009Z

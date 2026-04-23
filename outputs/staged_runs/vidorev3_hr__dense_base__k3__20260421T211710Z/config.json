@@ -1,0 +1,20 @@
+{
+  "run_id": "vidorev3_hr__dense_base__k3__20260421T211710Z",
+  "created_at": "2026-04-21T21:36:13Z",
+  "stage": "retrieval",
+  "spec": {
+    "run_id": "vidorev3_hr__dense_base__k3__20260421T211710Z",
+    "dataset_key": "vidorev3_hr",
+    "rag_variant": "dense_base",
+    "top_k": 3,
+    "questions_limit": -1,
+    "max_documents": -1,
+    "max_pages": -1,
+    "show_pbar": false,
+    "use_reference_resolver": false,
+    "use_hyde": false
+  },
+  "dataset_name": "vidore_v3_hr",
+  "n_documents": 14,
+  "n_questions": 318
+}

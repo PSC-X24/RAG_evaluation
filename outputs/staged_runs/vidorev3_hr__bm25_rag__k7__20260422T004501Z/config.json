@@ -1,0 +1,20 @@
+{
+  "run_id": "vidorev3_hr__bm25_rag__k7__20260422T004501Z",
+  "created_at": "2026-04-22T00:50:05Z",
+  "stage": "retrieval",
+  "spec": {
+    "run_id": "vidorev3_hr__bm25_rag__k7__20260422T004501Z",
+    "dataset_key": "vidorev3_hr",
+    "rag_variant": "bm25_rag",
+    "top_k": 7,
+    "questions_limit": -1,
+    "max_documents": -1,
+    "max_pages": -1,
+    "show_pbar": false,
+    "use_reference_resolver": false,
+    "use_hyde": false
+  },
+  "dataset_name": "vidore_v3_hr",
+  "n_documents": 14,
+  "n_questions": 318
+}

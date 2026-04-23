@@ -1,0 +1,46 @@
+
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]
+Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 19.42it/s]
+Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 19.39it/s]
+
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]
+Fetching 2 files: 100%|██████████| 2/2 [00:00<00:00, 8991.01it/s]
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+Device set to use cuda
+You seem to be using the pipelines sequentially on GPU. In order to maximize efficiency please use a dataset
+
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]
+Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 70.94it/s]
+
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]
+Fetching 2 files: 100%|██████████| 2/2 [00:00<00:00, 8439.24it/s]
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+Device set to use cuda
+You seem to be using the pipelines sequentially on GPU. In order to maximize efficiency please use a dataset
+[generation] completed insuranceQA__dense_base__k5__20260421T102704Z
+[generation] completed insuranceQA__dense_base__k7__20260421T103123Z
+[generation] completed insuranceQA__dense_base__k10__20260421T103543Z
+[generation] completed insuranceQA__dense_hyde__k3__20260421T104003Z
+[generation] completed insuranceQA__dense_hyde__k5__20260421T104629Z
+[generation] completed insuranceQA__dense_hyde__k7__20260421T105255Z
+[generation] completed insuranceQA__dense_hyde__k10__20260421T105922Z
+[generation] completed insuranceQA__bm25_rag__k3__20260421T110549Z
+[generation] completed insuranceQA__bm25_rag__k5__20260421T111425Z
+[generation] completed insuranceQA__bm25_rag__k7__20260421T112300Z
+[generation] completed insuranceQA__bm25_rag__k10__20260421T113133Z
+[generation] completed insuranceQA__e2graph_base__k3__20260421T130110Z
+[generation] completed insuranceQA__e2graph_base__k5__20260421T145926Z
+[generation] completed insuranceQA__e2graph_base__k7__20260421T170624Z
+[generation] completed insuranceQA__e2graph_base__k10__20260421T190448Z
+[generation] completed vidorev3_hr__dense_base__k3__20260421T211710Z
+[generation] completed vidorev3_hr__dense_base__k5__20260421T213617Z
+[generation] completed vidorev3_hr__dense_base__k7__20260421T215622Z
+[generation] completed vidorev3_hr__dense_base__k10__20260421T221441Z
+[generation] completed vidorev3_hr__dense_hyde__k3__20260421T223300Z
+[generation] completed vidorev3_hr__dense_hyde__k5__20260421T230330Z
+[generation] completed vidorev3_hr__dense_hyde__k7__20260421T233402Z
+[generation] completed vidorev3_hr__dense_hyde__k10__20260422T000422Z
+[generation] completed vidorev3_hr__bm25_rag__k3__20260422T003447Z
+[generation] completed vidorev3_hr__bm25_rag__k5__20260422T003954Z
+[generation] completed vidorev3_hr__bm25_rag__k7__20260422T004501Z
+[generation] completed vidorev3_hr__bm25_rag__k10__20260422T005009Z

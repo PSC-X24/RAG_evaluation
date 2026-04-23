@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+import gc
 import os
 import sys
 from dataclasses import dataclass
@@ -179,17 +181,41 @@ def _highlight_best(dense_value: float, e2_value: float) -> tuple[str, str]:
     return dense_cell, e2_cell
 
 
+def _clear_cuda_between_dense_and_e2graph(dense_rag: Any) -> None:
+    """Drop the dense pipeline and free CUDA allocator cache before E2Graph indexing.
+
+    After dense retrieval metrics are computed, the embedding model is no longer needed.
+    Releasing it avoids competing with the local LLM used for the E2Graph summary tree.
+
+    Args:
+        dense_rag: DenseRAG instance to dispose of (caller must not use it afterward).
+    """
+    del dense_rag
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+            torch.cuda.empty_cache()
+    except ImportError:
+        pass
+
+
 def _set_default_env() -> None:
-    """Set default local model environment values if missing."""
+    """Set default model environment values if missing."""
     os.environ.setdefault("EMBEDDING_PROVIDER", "local_gemma")
     os.environ.setdefault("LOCAL_EMBEDDING_MODEL", "google/embeddinggemma-300M")
-    os.environ.setdefault("LLM_PROVIDER", "local_gemma")
-    os.environ.setdefault("LOCAL_LLM_MODEL", "google/gemma-3-4b-it")
-    os.environ.setdefault("LOCAL_LLM_DEVICE", "cuda")
+    # Use Azure chat by default for this comparison to avoid local-GPU LLM OOMs.
+    os.environ.setdefault("LLM_PROVIDER", "azure")
+    os.environ.setdefault("AZURE_MISTRALAI_MODEL", "mistral-medium")
 
 
-def _build_e2graph_rag() -> E2GraphRAG:
+def _build_e2graph_rag(*, show_pbar: bool = True) -> E2GraphRAG:
     """Build E2GraphRAG with the same settings as the debug script.
+
+    Args:
+        show_pbar: When ``False``, tqdm bars are disabled for indexing and eval loops.
 
     Returns:
         Configured E2GraphRAG instance.
@@ -203,6 +229,7 @@ def _build_e2graph_rag() -> E2GraphRAG:
         use_bm25_support_path_retrieval=False,
         use_reworked_occurrence_scoring=False,
         chunk_as_propositions_list=False,
+        show_pbar=show_pbar,
     )
 
 
@@ -231,7 +258,13 @@ def _evaluate_pipeline(
     judge_model = _judge_model_id(rag)
     rows: list[PerQuestionMetrics] = []
 
-    for question in tqdm(questions, desc=progress_desc, unit="q"):
+    show_pbar = getattr(rag, "show_pbar", True)
+    for question in tqdm(
+        questions,
+        desc=progress_desc,
+        unit="q",
+        disable=not show_pbar,
+    ):
         retrieved_chunks = rag.retrieved_chunks_for_prompt(question.question, top_k=top_k)
         generated = rag.inference.infer_from_chunks(question.question, retrieved_chunks)
 
@@ -379,6 +412,15 @@ def _render_aggregate_table(
 
 def main() -> None:
     """Run side-by-side Dense vs E2Graph comparison on ViDoRe v3 HR."""
+    parser = argparse.ArgumentParser(description="Compare DenseRAG vs E2GraphRAG on ViDoRe v3 HR.")
+    parser.add_argument(
+        "--no-progress",
+        action="store_true",
+        help="Disable tqdm progress bars (script loop and RAG indexing).",
+    )
+    args = parser.parse_args()
+    show_pbar = not args.no_progress
+
     _set_default_env()
     console = Console()
     top_k = int(os.environ.get("VIDORE_V3_HR_TOP_K", "5"))
@@ -404,13 +446,15 @@ def main() -> None:
         )
     )
 
-    dense_rag = DenseRAG(top_k=top_k)
+    dense_rag = DenseRAG(top_k=top_k, show_pbar=show_pbar)
     dense_rag.initialize_from_dataset(dataset)
     dense_rows = _evaluate_pipeline(
         dense_rag, dataset, all_questions, top_k, progress_desc="DenseRAG: eval"
     )
 
-    e2_rag = _build_e2graph_rag()
+    _clear_cuda_between_dense_and_e2graph(dense_rag)
+
+    e2_rag = _build_e2graph_rag(show_pbar=show_pbar)
     e2_rag.initialize_from_dataset(dataset)
     e2_rows = _evaluate_pipeline(
         e2_rag, dataset, all_questions, top_k, progress_desc="E2GraphRAG: eval"

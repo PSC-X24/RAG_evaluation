@@ -23,11 +23,14 @@ class RAG:
         indexer_retriever: IndexerRetriever,
         inference: Inference,
         query_augmenter: QueryAugmenter | None = None,
+        *,
+        show_pbar: bool = True,
     ):
         self.chunker = chunker
         self.indexer_retriever = indexer_retriever
         self.inference = inference
         self.query_augmenter = query_augmenter
+        self.show_pbar = show_pbar
 
     def augment_queries(self, query: str) -> list[str]:
         """Augment the input query by generating variations if a query augmenter is available.

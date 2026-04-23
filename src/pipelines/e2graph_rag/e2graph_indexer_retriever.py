@@ -37,6 +37,8 @@ class SummaryTree(Database):
         strategy: str,
         cache_folder: str,
         recycle_cache=False,
+        *,
+        show_pbar: bool = True,
     ):
         """Build the summary tree from the text chunks."""
         print("Building summary tree...")
@@ -49,6 +51,7 @@ class SummaryTree(Database):
             strategy=strategy,
             recycle_cache=recycle_cache,
             cache_folder=cache_folder,
+            show_pbar=show_pbar,
         )
         self.tree = result  # type: ignore
 
@@ -76,11 +79,17 @@ class EntityGraph(Database):
         cache_folder: str,
         nlp: SpacyExtractor | None = None,
         use_cache: bool = False,
+        *,
+        show_pbar: bool = True,
     ):
         if nlp is None:
             nlp = SpacyExtractor()
         (G, index, appearance_count), execution_time = extract_graph(
-            text=text_chunks, nlp=nlp, cache_folder=cache_folder, use_cache=use_cache
+            text=text_chunks,
+            nlp=nlp,
+            cache_folder=cache_folder,
+            use_cache=use_cache,
+            show_pbar=show_pbar,
         )
         self.graph = G
         self.index = index
@@ -115,8 +124,15 @@ class E2GraphDatabase(Database):
         merge_num: int,
         strategy: str,
         use_cache=False,
+        *,
+        show_pbar: bool = True,
     ):
-        with tqdm(total=2, desc="E2Graph database", unit="stage") as stage_bar:
+        with tqdm(
+            total=2,
+            desc="E2Graph database",
+            unit="stage",
+            disable=not show_pbar,
+        ) as stage_bar:
             self.summary_tree.build_summary_tree(
                 text_chunks,
                 llm,
@@ -126,11 +142,18 @@ class E2GraphDatabase(Database):
                 strategy=strategy,
                 recycle_cache=use_cache,
                 cache_folder=self.cache_folder,
+                show_pbar=show_pbar,
             )
             stage_bar.set_postfix_str("summary tree done")
             stage_bar.update(1)
             tqdm.write("Summary tree built. Now building entity graph...")
-            self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
+            self.entity_graph.build_graph(
+                text_chunks,
+                nlp=self.nlp,
+                cache_folder=self.cache_folder,
+                use_cache=use_cache,
+                show_pbar=show_pbar,
+            )
             stage_bar.set_postfix_str("entity graph done")
             stage_bar.update(1)
         tqdm.write("Entity graph built.")
@@ -194,6 +217,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         use_bm25_support_path_retrieval: bool = True,
         use_reworked_occurrence_scoring: bool = False,
         proposition_extractor: PropositionExtractor | None = None,
+        show_pbar: bool = True,
     ):
         self.llm = get_default_llm()
         self.tokenizer = tokenizer_mistral_7b()
@@ -213,6 +237,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.use_bm25_support_path_retrieval = use_bm25_support_path_retrieval
         self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
         self.proposition_extractor = proposition_extractor
+        self.show_pbar = show_pbar
         self.use_cache = False  # Becomes true if index called with authorize_cache_recycling=True
         # "leaf_i" → parent chunk text. Built by index(), consumed by retrieve().
         self._leaf_to_parent: dict[str, str] = {}
@@ -249,6 +274,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             use_reworked_occurrence_scoring=self.use_reworked_occurrence_scoring,
             cache_folder=self.cache_folder,
             use_cache=self.use_cache,
+            show_pbar=self.show_pbar,
         )
 
     def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
@@ -321,6 +347,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             merge_num=32,
             use_cache=authorize_cache_recycling,
             strategy=self.strategy,
+            show_pbar=self.show_pbar,
         )
 
         self.initialize_retriever()

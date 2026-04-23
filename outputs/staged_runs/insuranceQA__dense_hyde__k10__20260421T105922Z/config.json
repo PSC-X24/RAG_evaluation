@@ -1,0 +1,20 @@
+{
+  "run_id": "insuranceQA__dense_hyde__k10__20260421T105922Z",
+  "created_at": "2026-04-21T11:05:45Z",
+  "stage": "retrieval",
+  "spec": {
+    "run_id": "insuranceQA__dense_hyde__k10__20260421T105922Z",
+    "dataset_key": "insuranceQA",
+    "rag_variant": "dense_hyde",
+    "top_k": 10,
+    "questions_limit": -1,
+    "max_documents": -1,
+    "max_pages": -1,
+    "show_pbar": false,
+    "use_reference_resolver": false,
+    "use_hyde": true
+  },
+  "dataset_name": "insuranceQA",
+  "n_documents": 173,
+  "n_questions": 62
+}

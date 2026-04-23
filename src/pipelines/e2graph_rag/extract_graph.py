@@ -402,6 +402,8 @@ def extract_graph(
     cache_folder: str,
     use_cache: bool = True,
     max_workers: int | None = None,
+    *,
+    show_pbar: bool = True,
 ):
     """Extract the entity graph from the text chunks."""
     extract_start_time = time.time()
@@ -432,6 +434,7 @@ def extract_graph(
                     list(enumerate(text)),
                     desc=f"Entity extraction ({nlp.method})",
                     unit="chunk",
+                    disable=not show_pbar,
                 )
             )
         else:
@@ -445,6 +448,7 @@ def extract_graph(
                         total=len(futures),
                         desc=f"Entity extraction ({nlp.method})",
                         unit="chunk",
+                        disable=not show_pbar,
                     )
                 )
 

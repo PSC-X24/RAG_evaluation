@@ -274,6 +274,8 @@ def build_tree(
     strategy: str,  # Among "document": natural E2Graph clustering, "k-means": embedding K-means, "k-clusters": embedding constrained k-means (slow), "entity"
     recycle_cache: bool,
     cache_folder: str,
+    *,
+    show_pbar: bool = True,
 ):
     """Build the tree from the text."""
     build_start_time = time.time()
@@ -318,6 +320,7 @@ def build_tree(
             total=len(futures_to_idx),
             desc="Summary tree: leaf clusters",
             unit="cluster",
+            disable=not show_pbar,
         ):
             idx = futures_to_idx[future]
             leaf_summaries[idx] = future.result()
@@ -363,6 +366,7 @@ def build_tree(
                 total=len(futures_to_idx),
                 desc=f"Summary tree: level {level} clusters",
                 unit="cluster",
+                disable=not show_pbar,
             ):
                 idx = futures_to_idx[future]
                 level_summaries[idx] = future.result()
