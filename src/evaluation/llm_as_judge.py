@@ -6,17 +6,17 @@ Default :func:`binary_score` behavior is a **stub** (no LLM call). Pass
 for production judging. A future root ``config.yaml`` may hold default model and
 prompt paths (see CONTRIBUTING.md); until then use arguments and environment.
 
-**RAGAS Integration Note:**
-This module provides custom per-item LLM scoring functions. For evaluation pipelines
-that need faithfulness_score_batch() and context_relevance_score_batch(), use the
-official RAGAS implementations via :module:`e2graph_ragas_evaluator` instead. Only
-answer_correctness_score_batch() is custom (RAGAS doesn't provide this metric).
+**Batch metric functions** (all custom LLM-as-judge, no RAGAS dependency):
+- :func:`context_relevance_score_batch` — binary 0/1, reference-free
+- :func:`faithfulness_score_batch` — Likert 1-5 normalized to [0, 1]
+- :func:`answer_correctness_score_batch` — binary 0/1 vs. expected answer
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import warnings
 from pathlib import Path
@@ -31,18 +31,34 @@ from src.evaluation.llm_parsing_utils import (
     parse_yes_no,
     parse_yes_no_list,
 )
-from src.utils.inference import RateLimiter
+from src.utils.inference import AdaptiveRateLimiter, RateLimiter
 
 logger = logging.getLogger(__name__)
 
 # Thread-safe rate limiter for batch API calls
 # 0.7 calls/sec = 1.43 second minimum interval between consecutive API calls
-_rate_limiter = RateLimiter(max_calls_per_second=0.7)
+_rate_limiter = AdaptiveRateLimiter(max_calls_per_second=0.7)
+
+# Module-level evaluator identity and lazy coordinator singleton
+_evaluator_id = "llm_as_judge"
+_coordinator = None  # lazy singleton
+
+
+def _get_coordinator():
+    global _coordinator
+    if _coordinator is None:
+        from src.utils.inference.rate_limit_coordinator import get_global_coordinator
+        _coordinator = get_global_coordinator()
+        _coordinator.register_evaluator(_evaluator_id, rate_limiter=_rate_limiter)
+    return _coordinator
 
 
 # Batch executor factory with optional rate limiter (defaults to global for backward compatibility)
 def _batch_executor_factory(
-    batch_size: int = 5, show_progress: bool = False, rate_limiter: RateLimiter | None = None
+    batch_size: int = 5,
+    show_progress: bool = False,
+    rate_limiter: RateLimiter | None = None,
+    desc: str = "",
 ) -> BatchExecutor:
     """Create BatchExecutor with optional rate limiter override.
 
@@ -51,6 +67,7 @@ def _batch_executor_factory(
         show_progress: Whether to display progress bar.
         rate_limiter: Optional RateLimiter instance. If None, uses global _rate_limiter
                       (adaptive rate limiter shared across batch operations).
+        desc: Label shown in the tqdm progress bar.
 
     Returns:
         Configured BatchExecutor instance with coordinator for metrics tracking.
@@ -61,13 +78,14 @@ def _batch_executor_factory(
     limiter = rate_limiter if rate_limiter is not None else _rate_limiter
     if not isinstance(limiter, RateLimiter):
         raise TypeError(f"rate_limiter must be RateLimiter or None, got {type(limiter).__name__}")
-    # Adaptive tuning disabled: coordinator would receive batch-level latency but rate limiter
-    # interprets it as per-call latency, causing inverted efficiency calculations. See audit.
     return BatchExecutor(
         limiter,
         batch_size=batch_size,
         max_retries=_DEFAULT_RETRY_ATTEMPTS,
         show_progress=show_progress,
+        desc=desc,
+        coordinator=_get_coordinator(),
+        evaluator_id=_evaluator_id,
     )
 
 
@@ -165,6 +183,7 @@ def _generic_batch_score(
     batch_size: int = _DEFAULT_BATCH_SIZE,
     show_progress: bool = False,
     rate_limiter: RateLimiter | None = None,
+    desc: str = "",
 ) -> list[float]:
     """Generic batch scoring helper for reusable batch execution pattern.
 
@@ -179,6 +198,7 @@ def _generic_batch_score(
         batch_size: Max concurrent API calls.
         show_progress: Whether to show progress bar.
         rate_limiter: Optional RateLimiter instance.
+        desc: Label shown in the tqdm progress bar.
 
     Returns:
         List of scores in same order as items.
@@ -190,7 +210,9 @@ def _generic_batch_score(
         """Run item scoring and let executor-level retry/backoff handle transient failures."""
         return score_fn(item)
 
-    executor = _batch_executor_factory(batch_size=batch_size, show_progress=show_progress, rate_limiter=rate_limiter)
+    executor = _batch_executor_factory(
+        batch_size=batch_size, show_progress=show_progress, rate_limiter=rate_limiter, desc=desc
+    )
     return executor.execute(_score_single, items, default_score)
 
 
@@ -198,20 +220,27 @@ def _generic_batch_score(
 # _DEFAULT_BATCH_SIZE and _DEFAULT_RETRY_ATTEMPTS imported from batch_executor above
 _DEFAULT_BINARY_RETRY_ATTEMPTS = 5
 
-# Error default values (should be consistent with metric semantics)
-_DEFAULT_RELEVANCE_SCORE = 0.0  # Binary: no relevance
-_DEFAULT_FAITHFULNESS_SCORE = 0.0  # Binary: not faithful
-_DEFAULT_CORRECTNESS_SCORE = 0.0  # Binary: not correct
+# Error default values — nan so API/network exceptions are excluded from averages
+# rather than being counted as wrong answers or unfaithful responses.
+_DEFAULT_RELEVANCE_SCORE = float("nan")
+_DEFAULT_FAITHFULNESS_SCORE = float("nan")
+_DEFAULT_CORRECTNESS_SCORE = float("nan")
 _NEUTRAL_FAITHFULNESS_SCORE = 3.0  # Likert scale neutral value (1-5 range)
 
 # System prompt templates
-CONTEXT_RELEVANCE_SYSTEM = "Expert information retrieval evaluator. Evaluate based on relevance only."
+CONTEXT_RELEVANCE_SYSTEM = (
+    "Expert information retrieval evaluator. Evaluate based on relevance only. "
+    "Respond with only the word YES or NO."
+)
 FAITHFULNESS_SYSTEM = (
-    "Expert evaluator. Assess whether the answer is supported by context. Provide reasoning, then final score."
+    "Expert evaluator. Assess whether the answer is supported by context. "
+    "Provide chain-of-thought reasoning, then end your response with 'Rating: X' "
+    "where X is an integer from 1 to 5."
 )
 ANSWER_CORRECTNESS_SYSTEM = (
     "Expert evaluator. Compare answers for factual correctness. "
-    "Evaluate based on factual alignment only; ignore presentation."
+    "Evaluate based on factual alignment only; ignore presentation. "
+    "Respond with only the word YES or NO."
 )
 
 
@@ -464,6 +493,9 @@ def context_relevance_score(
     if llm is None:
         raise ValueError("llm is required when use_llm=True")
 
+    if not context:
+        return float("nan")
+
     context_text = format_context_from_chunks(context)
     user_content = (
         f"Query: {query}\n\n"
@@ -476,8 +508,12 @@ def context_relevance_score(
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:
-        return 0.0
+        logger.warning("context_relevance: LLM returned None content")
+        return float("nan")
     score = parse_yes_no(str(raw))
+    if score is None:
+        logger.warning("context_relevance: ambiguous YES/NO response. Raw: %.200s", raw)
+        return float("nan")
     return 1.0 if score == 1.0 else 0.0
 
 
@@ -520,7 +556,7 @@ def faithfulness_score(
         raise ValueError("llm is required when use_llm=True")
 
     if not context:
-        return 0.0
+        return float("nan")
 
     context_text = format_chunks_text([c.get_content() for c in context])
     user_content = (
@@ -529,7 +565,7 @@ def faithfulness_score(
         f"Answer: {answer}\n\n"
         f"On a scale 1-5, how faithfully does the answer align with the context?\n"
         f"1=contradicts context, 5=fully supported by context.\n"
-        f"Provide chain-of-thought reasoning, then state your rating (1-5)."
+        f"Provide chain-of-thought reasoning, then end with 'Rating: X' where X is 1, 2, 3, 4, or 5."
     )
     messages = build_messages(FAITHFULNESS_SYSTEM, user_content)
     # Rate limiting handled at batch level by batch executor (wait_for_batch)
@@ -537,16 +573,20 @@ def faithfulness_score(
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:
-        return 0.0
+        logger.warning("faithfulness: LLM returned None content")
+        return float("nan")
 
-    # Extract Likert score (1-5) from response
-    match = re.search(r"[1-5]", str(raw))
+    # Extract Likert score (1-5): prefer explicit keyword label, fall back to last standalone digit.
+    # Using last match avoids grabbing an early incidental digit (e.g. "Based on 2 chunks...").
+    raw_str = str(raw)
+    match = re.search(r"(?:rating|score|scale|give[s\s]+it)[:\s]*([1-5])\b", raw_str, re.IGNORECASE)
+    if not match:
+        all_matches = list(re.finditer(r"(?<!\d)([1-5])(?!\d)", raw_str))
+        match = all_matches[-1] if all_matches else None
     if match:
-        try:
-            return float(match.group())
-        except ValueError:
-            return 0.0
-    return 0.0
+        return float(match.group(1))
+    logger.warning("faithfulness: could not extract 1-5 rating. Raw: %.200s", raw_str)
+    return float("nan")
 
 
 def answer_correctness_score(
@@ -597,8 +637,12 @@ def answer_correctness_score(
     resp = llm.chat.complete(model=model, messages=messages)
     raw = resp.choices[0].message.content
     if raw is None:
-        return 0.0
+        logger.warning("answer_correctness: LLM returned None content")
+        return float("nan")
     score = parse_yes_no(str(raw))
+    if score is None:
+        logger.warning("answer_correctness: ambiguous YES/NO response. Raw: %.200s", raw)
+        return float("nan")
     return 1.0 if score == 1.0 else 0.0
 
 
@@ -699,6 +743,7 @@ def per_chunk_hit_score_batch(
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
     rate_limiter: RateLimiter | None = None,
+    show_progress: bool = True,
 ) -> list[float]:
     """Batch score per-chunk relevance with API-level parallelism.
 
@@ -734,8 +779,7 @@ def per_chunk_hit_score_batch(
 
     # Normalize: accept Chunk objects or plain strings
     str_chunks_list = [
-        [c.get_content() if hasattr(c, "get_content") else str(c) for c in chunks]
-        for chunks in chunks_list
+        [c.get_content() if hasattr(c, "get_content") else str(c) for c in chunks] for chunks in chunks_list
     ]
 
     def score_fn(args) -> float:
@@ -757,7 +801,7 @@ def per_chunk_hit_score_batch(
         score_fn,
         _DEFAULT_RELEVANCE_SCORE,
         batch_size=batch_size,
-        show_progress=True,
+        show_progress=show_progress,
         rate_limiter=rate_limiter,
     )
 
@@ -770,6 +814,7 @@ def context_relevance_score_batch(
     batch_size: int = _DEFAULT_BATCH_SIZE,
     model: str = "mistral-medium",
     rate_limiter: RateLimiter | None = None,
+    show_progress: bool = True,
 ) -> list[float]:
     """Batch evaluate context relevance (binary 0.0/1.0) with API-level parallelism.
 
@@ -794,7 +839,15 @@ def context_relevance_score_batch(
         return context_relevance_score(query=query, context=ctx, llm=llm, use_llm=True, model=model)
 
     items = list(zip(queries, contexts_list))
-    return _generic_batch_score(items, score_fn, _DEFAULT_RELEVANCE_SCORE, batch_size=batch_size, rate_limiter=rate_limiter)
+    return _generic_batch_score(
+        items,
+        score_fn,
+        _DEFAULT_RELEVANCE_SCORE,
+        batch_size=batch_size,
+        show_progress=show_progress,
+        rate_limiter=rate_limiter,
+        desc="context_relevance",
+    )
 
 
 def faithfulness_score_batch(
@@ -806,6 +859,7 @@ def faithfulness_score_batch(
     batch_size: int = _DEFAULT_BATCH_SIZE,
     model: str = "mistral-medium",
     rate_limiter: RateLimiter | None = None,
+    show_progress: bool = True,
 ) -> list[float]:
     """Batch evaluate faithfulness normalized to [0, 1] with API-level parallelism.
 
@@ -834,10 +888,18 @@ def faithfulness_score_batch(
     def score_fn(args) -> float:
         query, answer, ctx = args
         raw = faithfulness_score(query=query, answer=answer, context=ctx, llm=llm, use_llm=True, model=model)
-        return (raw - 1.0) / 4.0  # normalize Likert 1-5 → [0, 1]
+        return float("nan") if math.isnan(raw) else max(0.0, (raw - 1.0) / 4.0)  # normalize Likert 1-5 → [0, 1]
 
     items = list(zip(queries, answers, contexts_list))
-    return _generic_batch_score(items, score_fn, _DEFAULT_FAITHFULNESS_SCORE, batch_size=batch_size, rate_limiter=rate_limiter)
+    return _generic_batch_score(
+        items,
+        score_fn,
+        _DEFAULT_FAITHFULNESS_SCORE,
+        batch_size=batch_size,
+        show_progress=show_progress,
+        rate_limiter=rate_limiter,
+        desc="faithfulness",
+    )
 
 
 def answer_correctness_score_batch(
@@ -851,6 +913,7 @@ def answer_correctness_score_batch(
     model: str = "mistral-medium",
     prompt_path: Path | None = None,
     rate_limiter: RateLimiter | None = None,
+    show_progress: bool = True,
 ) -> list[float]:
     """Batch evaluate answer correctness with API-level parallelism.
 
@@ -905,5 +968,7 @@ def answer_correctness_score_batch(
         score_fn,
         _DEFAULT_CORRECTNESS_SCORE,
         batch_size=batch_size,
+        show_progress=show_progress,
         rate_limiter=rate_limiter,
+        desc="answer_correctness",
     )

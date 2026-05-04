@@ -194,6 +194,10 @@ class Retriever:
         self.overlap = kwargs.get("overlap", 100)
         self.tokenizer = tokenizer
         self.embedder = get_embedder()
+        self._hyde = None
+        if use_hyde:
+            from src.components.augmentation.hyde import HyDE
+            self._hyde = HyDE()
         self._bm25_stats = self._compute_bm25_stats() if self.use_bm25_support else {"scale": 1.0}
         self.faiss_index = self._build_faiss_index()
 
@@ -720,16 +724,14 @@ class Retriever:
 
     def faiss_query(self, query, top_k):
         # Worry not; this is ran max 1x per query
-        if self.use_hyde:
-            from src.components.augmentation.hyde import HyDE
-
-            query_rewriter = HyDE()
-            queries = query_rewriter.augment(query)
-            raise NotImplementedError(
-                "HyDE augmentation is wrong for now; with Cohere input_types, using HyDE might need to set as search_document and not search_query, which is counterintuitive."
-            )
-            queries_embed = self.embedder.encode(queries, batch_size=32, input_type="search_document")
-            query_embed = np.mean(queries_embed, axis=0).reshape(1, -1)
+        if self._hyde is not None:
+            queries = self._hyde.augment(query)
+            hypothetical_docs = [candidate for candidate in queries[1:] if isinstance(candidate, str) and candidate.strip()]
+            if hypothetical_docs:
+                queries_embed = self.embedder.encode(hypothetical_docs, batch_size=32, input_type="search_document")
+                query_embed = np.mean(queries_embed, axis=0).reshape(1, -1)
+            else:
+                query_embed = self.embedder.encode(query, input_type="search_query").reshape(1, -1)
         else:
             query_embed = self.embedder.encode(query, input_type="search_query").reshape(1, -1)
         return self.faiss_index.search(query_embed, k=top_k)

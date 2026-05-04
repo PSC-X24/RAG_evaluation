@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from time import sleep, time
 
 from dotenv import load_dotenv
+from src.utils.inference.rate_limiter import RateLimiter
 from .azure_mistral_client import MistralAzure
 from .local_gemma_client import LocalGemma
 
@@ -70,8 +71,6 @@ class LLMPipelineWrapper:
     :meth:`send_request` for the raw content string.
     """
 
-    last_query_time = time()
-
     def __init__(self, client: MistralAzure | LocalGemma, model: str, rate_limiter: RateLimiter = None):
         self.client = client
         self.model = model
@@ -86,20 +85,43 @@ class LLMPipelineWrapper:
         content = self.send_request(prompt)
         return [{"generated_text": f"{prompt}{content}"}]
 
-    def send_request(self, prompt: str, retries_left: int = 10) -> str:
-        self.rate_limiter.wait_if_needed()
-        try:
-            response = self.client.chat.complete(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}],
-            )
-        except Exception as e:
-            if retries_left > 0:
-                return self.send_request(prompt, retries_left - 1)
-            else:
-                print("Max retries reached in LLM call. Raising exception.")
-                raise e
-        return str(response.choices[0].message.content)
+    def send_request(self, prompt: str, max_retries: int = 10) -> str:
+        """Send a request to the LLM with exponential backoff on rate-limit errors.
+
+        Args:
+            prompt: The prompt to send.
+            max_retries: Maximum number of retries for rate-limit errors (429).
+
+        Returns:
+            The LLM response as a string.
+
+        Raises:
+            RuntimeError: If max retries exceeded or non-retryable error occurs.
+        """
+        for attempt in range(max_retries + 1):
+            self.rate_limiter.wait_if_needed()
+            try:
+                response = self.client.chat.complete(
+                    model=self.model,
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                return str(response.choices[0].message.content)
+            except Exception as e:
+                error_str = str(e)
+                is_rate_limit = "429" in error_str or "Too Many Requests" in error_str
+                is_retryable = is_rate_limit or "500" in error_str or "503" in error_str
+
+                if is_retryable and attempt < max_retries:
+                    backoff_seconds = 2 ** attempt
+                    print(
+                        f"Retryable error (attempt {attempt + 1}/{max_retries + 1}): {error_str[:80]}. "
+                        f"Backing off {backoff_seconds}s..."
+                    )
+                    sleep(backoff_seconds)
+                else:
+                    if attempt == max_retries and is_retryable:
+                        print(f"Max retries ({max_retries}) exceeded on rate-limit error.")
+                    raise RuntimeError(f"LLM request failed: {error_str}") from e
 
 
 def get_default_llm() -> LLMPipelineWrapper:

@@ -68,9 +68,14 @@ class AzureCohereEmbedding(EmbeddingClientBase):
                     if missing_texts:
                         timer = time()
                         fresh_embeddings = self._azure_embed(missing_texts, normalized_input_type)
-                        for text, emb in zip(missing_texts, fresh_embeddings, strict=False):
+                        if len(fresh_embeddings) != len(missing_texts):
+                            raise RuntimeError(
+                                f"Azure returned {len(fresh_embeddings)} embeddings for "
+                                f"{len(missing_texts)} texts (partial response)."
+                            )
+                        for text, emb in zip(missing_texts, fresh_embeddings, strict=True):
                             self._cache_put(text, normalized_input_type, emb)
-                        for offset, emb in zip(missing_indices, fresh_embeddings, strict=False):
+                        for offset, emb in zip(missing_indices, fresh_embeddings, strict=True):
                             cached[offset] = emb
                         self._cache_flush(missing_texts, normalized_input_type)
                         if len(texts) > 1:
@@ -231,6 +236,7 @@ class AzureCohereEmbedding(EmbeddingClientBase):
         status = getattr(response, "status_code", None)
         if isinstance(status, int) and (status == 429 or 500 <= status < 600):
             return True
-        return "rate" in str(exc).lower() or "timeout" in str(exc).lower()
+        msg = str(exc).lower()
+        return "rate" in msg or "timeout" in msg or "partial response" in msg or "missing embedding" in msg
 
 

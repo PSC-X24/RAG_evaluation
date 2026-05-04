@@ -94,10 +94,11 @@ class DenseIndexerRetriever(IndexerRetriever):
             [{"content": c.get_content(), "metadata": getattr(c, "metadata", {})} for c in valid_chunks]
         )
 
-    def retrieve(self, query: str, top_k: int = 5) -> list[Chunk]:  # type: ignore[override]
+    def retrieve(self, query: str, top_k: int = 5, embed_as_document: bool = False) -> list[Chunk]:  # type: ignore[override]
         if self.database.index is None or not self._stored_chunks:
             return []
-        q_emb = self.get_text_embedding(query)
+        input_type = "search_document" if embed_as_document else "search_query"
+        q_emb = self.embedder.embed(query, input_type=input_type)
         q_arr = np.array([q_emb], dtype="float32")
         k = min(top_k, len(self._stored_chunks))
         distances_arr, idx_arr = self.database.index.search(q_arr, k)  # type: ignore
@@ -111,6 +112,25 @@ class DenseIndexerRetriever(IndexerRetriever):
                 unique_indices.append(idx)
                 seen.add(idx)
         return [self._stored_chunks[i] for i in unique_indices]
+
+    def retrieve_with_scores(self, query: str, top_k: int = 5, embed_as_document: bool = False) -> list[tuple[Chunk, float]]:
+        """Retrieve chunks with their L2 distances for score-ranked merging."""
+        if self.database.index is None or not self._stored_chunks:
+            return []
+        input_type = "search_document" if embed_as_document else "search_query"
+        q_emb = self.embedder.embed(query, input_type=input_type)
+        q_arr = np.array([q_emb], dtype="float32")
+        k = min(top_k, len(self._stored_chunks))
+        distances_arr, idx_arr = self.database.index.search(q_arr, k)  # type: ignore
+        distances = distances_arr[0].tolist()
+        indices = idx_arr[0].tolist()
+        seen: set[int] = set()
+        result: list[tuple[Chunk, float]] = []
+        for dist, idx in sorted(zip(distances, indices), key=lambda x: x[0]):
+            if idx not in seen:
+                seen.add(idx)
+                result.append((self._stored_chunks[idx], dist))
+        return result
 
 
 __all__ = ["DenseIndexerRetriever", "InMemoryFaissDatabase"]

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 
 from .chunking import Chunk
@@ -9,7 +11,7 @@ class Inference(ABC):
     """Abstract base class for inference models."""
 
     @abstractmethod
-    def infer_from_chunks(self, query: str, retrieved_chunks: list[Chunk]) -> str:
+    def infer_from_chunks(self, query: str, retrieved_chunks: list[Chunk]) -> str | None:
         """Answers a question based on retrieved chunks.
 
         Args:

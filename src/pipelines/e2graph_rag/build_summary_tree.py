@@ -109,8 +109,6 @@ def load_cache_summary(cache_path: str) -> list[str]:
 def summarize_leaf(text: str, llm: Pipeline) -> list[str]:
     """Summarize the text into chunks."""
     prompt = Prompts["summarize_details"].format(content=text)
-    # Apply rate limiting (thread-safe) before LLM call
-    _rate_limiter.wait_if_needed()
     res: list[str] = llm(prompt)[0]["generated_text"][len(prompt) :]  # type: ignore
     return res
 
@@ -118,8 +116,6 @@ def summarize_leaf(text: str, llm: Pipeline) -> list[str]:
 def summarize_summary(text: str, llm: Pipeline) -> list[str]:
     """Summarize the summary into chunks."""
     prompt = Prompts["summarize_summary"].format(summary=text)
-    # Apply rate limiting (thread-safe) before LLM call
-    _rate_limiter.wait_if_needed()
     res: list[str] = llm(prompt)[0]["generated_text"][len(prompt) :]  # type: ignore
     return res
 
@@ -307,7 +303,10 @@ def build_tree(
         return summarize_leaf(merged_chunks, llm)
 
     completed_leaf = 0
-    leaf_workers = min(64, len(leaf_clusters))
+    leaf_workers = min(8, len(leaf_clusters))
+    
+    llm.rate_limiter.wait_for_batch(leaf_workers)
+    
     with ThreadPoolExecutor(max_workers=leaf_workers) as executor:
         futures_to_idx = {
             executor.submit(_summarize_leaf_cluster, cluster_ids): idx for idx, cluster_ids in enumerate(leaf_clusters)
@@ -346,7 +345,10 @@ def build_tree(
         print(f"Clustering done, beginning summarization of {len(summary_clusters)} clusters at level {level}...")
 
         completed_level = 0
-        level_workers = min(64, len(summary_clusters))
+        level_workers = min(8, len(summary_clusters))
+        
+        llm.rate_limiter.wait_for_batch(level_workers)
+        
         with ThreadPoolExecutor(max_workers=level_workers) as executor:
             futures_to_idx = {
                 executor.submit(_summarize_summary_cluster, cluster_ids): idx

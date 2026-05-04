@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from typing import Any
@@ -186,6 +187,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         use_bm25_support_path_retrieval: bool = True,
         use_reworked_occurrence_scoring: bool = False,
         proposition_extractor: PropositionExtractor | None = None,
+        top_k: int = 5,
     ):
         self.llm = get_default_llm()
         self.tokenizer = tokenizer_mistral_7b()
@@ -197,6 +199,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         self.database: E2GraphDatabase = E2GraphDatabase(
             cache_folder=self.cache_folder,
         )
+        self.top_k = top_k
         self.strategy = summary_tree_clustering_strategy
         self.retriever = None  # type: ignore
         self.use_hyde = use_hyde_dense
@@ -243,6 +246,26 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             use_cache=self.use_cache,
         )
 
+    @staticmethod
+    def _compute_doc_fingerprint(chunks: list[Chunk]) -> str:
+        """Hash the first 64 chars of each chunk to detect corpus changes."""
+        sample = "|".join(sorted(c.content[:64] for c in chunks))
+        return hashlib.sha256(sample.encode()).hexdigest()[:16]
+
+    def _fingerprint_path(self) -> str:
+        return os.path.join(self.cache_folder, "_doc_fingerprint.txt")
+
+    def _read_cached_fingerprint(self) -> str | None:
+        path = self._fingerprint_path()
+        try:
+            return Path(path).read_text(encoding="utf-8").strip() if os.path.exists(path) else None
+        except Exception:
+            return None
+
+    def _write_fingerprint(self, fingerprint: str) -> None:
+        os.makedirs(self.cache_folder, exist_ok=True)
+        Path(self._fingerprint_path()).write_text(fingerprint, encoding="utf-8")
+
     def index(self, chunks: list[Chunk], overlap: int, authorize_cache_recycling: bool = False):
         """Add the input chunks into its own database.
 
@@ -285,6 +308,15 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         else:
             chunks_to_index = chunks
 
+        current_fingerprint = self._compute_doc_fingerprint(chunks_to_index)
+        cached_fingerprint = self._read_cached_fingerprint()
+        if authorize_cache_recycling and cached_fingerprint != current_fingerprint:
+            print(
+                f"[E2Graph] Cache fingerprint mismatch (cached={cached_fingerprint!r}, "
+                f"current={current_fingerprint!r}). Rebuilding index from scratch."
+            )
+            authorize_cache_recycling = False
+
         self.use_cache = authorize_cache_recycling
 
         # Build leaf-to-provenance map so retrieved chunks can carry correct document_id / page_span.
@@ -305,6 +337,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             strategy=self.strategy,
         )
 
+        self._write_fingerprint(current_fingerprint)
         self.initialize_retriever()
 
     def _restore_provenance(self, chunks: list[Chunk]) -> list[Chunk]:

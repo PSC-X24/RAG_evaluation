@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -14,7 +15,11 @@ from src.core.models import TextChunk
 from src.evaluation.llm_as_judge import (
     _load_per_chunk_prompts,
     _load_prompts,
+    answer_correctness_score,
     binary_score,
+    context_relevance_score,
+    faithfulness_score,
+    faithfulness_score_batch,
     per_chunk_hit_score,
     stub_binary_score,
 )
@@ -328,3 +333,82 @@ def test_integration_minimal_notebook_flow_per_chunk_batch() -> None:
     assert len(scores) == len(questions)
     assert all(isinstance(score, float) for score in scores)
     assert all(0.0 <= score <= 1.0 for score in scores)
+
+
+# ---------------------------------------------------------------------------
+# Parse-failure → nan tests (Fixes 2-5)
+# ---------------------------------------------------------------------------
+
+
+def test_answer_correctness_score_ambiguous_returns_nan() -> None:
+    llm = _mock_llm("I'm not entirely sure, it could be yes or no.")
+    result = answer_correctness_score("Q?", "A", "Expected A", llm, use_llm=True, model="mistral-medium")
+    assert math.isnan(result)
+
+
+def test_answer_correctness_score_none_content_returns_nan() -> None:
+    llm = _mock_llm(None)
+    result = answer_correctness_score("Q?", "A", "Expected A", llm, use_llm=True, model="mistral-medium")
+    assert math.isnan(result)
+
+
+def test_answer_correctness_score_clear_yes_returns_one() -> None:
+    llm = _mock_llm("YES")
+    result = answer_correctness_score("Q?", "A", "Expected A", llm, use_llm=True, model="mistral-medium")
+    assert result == 1.0
+
+
+def test_answer_correctness_score_clear_no_returns_zero() -> None:
+    llm = _mock_llm("NO")
+    result = answer_correctness_score("Q?", "A", "Expected A", llm, use_llm=True, model="mistral-medium")
+    assert result == 0.0
+
+
+def test_context_relevance_score_ambiguous_returns_nan() -> None:
+    llm = _mock_llm("Maybe, it partially relates.")
+    chunks = [TextChunk(content="Some context text.")]
+    result = context_relevance_score("Q?", chunks, llm, use_llm=True, model="mistral-medium")
+    assert math.isnan(result)
+
+
+def test_faithfulness_score_no_rating_returns_nan() -> None:
+    llm = _mock_llm("The answer seems reasonable and mostly supported.")
+    chunks = [TextChunk(content="Some context text.")]
+    result = faithfulness_score("Q?", "A", chunks, llm, use_llm=True, model="mistral-medium")
+    assert math.isnan(result)
+
+
+def test_faithfulness_score_valid_rating_parsed() -> None:
+    llm = _mock_llm("The answer is well supported by the context. Rating: 4")
+    chunks = [TextChunk(content="Some context text.")]
+    result = faithfulness_score("Q?", "A", chunks, llm, use_llm=True, model="mistral-medium")
+    assert result == 4.0
+
+
+def test_faithfulness_score_batch_nan_propagates_through_normalization() -> None:
+    llm = _mock_llm("No rating found in this response.")
+    chunks = [TextChunk(content="Some context.")]
+    scores = faithfulness_score_batch(
+        queries=["Q?"],
+        answers=["A"],
+        contexts_list=[chunks],
+        llm=llm,
+        batch_size=1,
+        model="mistral-medium",
+    )
+    assert len(scores) == 1
+    assert math.isnan(scores[0])
+
+
+def test_faithfulness_score_empty_context_returns_nan() -> None:
+    llm = _mock_llm("Rating: 5")
+    result = faithfulness_score("Q?", "A", [], llm, use_llm=True, model="mistral-medium")
+    assert math.isnan(result)
+    llm.chat.complete.assert_not_called()
+
+
+def test_context_relevance_score_empty_context_returns_nan() -> None:
+    llm = _mock_llm("YES")
+    result = context_relevance_score("Q?", [], llm, use_llm=True, model="mistral-medium")
+    assert math.isnan(result)
+    llm.chat.complete.assert_not_called()

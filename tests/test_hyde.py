@@ -6,6 +6,7 @@ documents for sample queries and displaying them.
 
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
@@ -17,6 +18,42 @@ from src.components.augmentation.hyde import HyDE  # noqa: E402
 
 # Load environment variables
 load_dotenv()
+
+
+def _make_hyde(num_hypothetical_docs: int = 1) -> HyDE:
+    """Construct HyDE with ChatMistralAI patched out (no real API call)."""
+    with patch("src.components.augmentation.hyde.hyde.ChatMistralAI"):
+        return HyDE(model="mistral-small-latest", num_hypothetical_docs=num_hypothetical_docs)
+
+
+def test_hyde_returns_original_query_on_llm_failure() -> None:
+    """When the chain raises an exception, augment() returns only the original query."""
+    hyde = _make_hyde(num_hypothetical_docs=1)
+    hyde._chain = MagicMock()
+    hyde._chain.invoke.side_effect = RuntimeError("API error")
+    result = hyde.augment("test query")
+    assert result == ["test query"]
+
+
+def test_hyde_parallel_generation_returns_n_plus_one() -> None:
+    """With num_hypothetical_docs=2 and successful LLM, result has 3 items."""
+    hyde = _make_hyde(num_hypothetical_docs=2)
+    hyde._chain = MagicMock()
+    hyde._chain.invoke.return_value = "hypothetical document"
+    result = hyde.augment("test query")
+    assert len(result) == 3
+    assert result[0] == "test query"
+    assert result[1] == "hypothetical document"
+    assert result[2] == "hypothetical document"
+
+
+def test_hyde_filters_empty_generations() -> None:
+    """When the chain returns an empty string, augment() returns only the original query."""
+    hyde = _make_hyde(num_hypothetical_docs=1)
+    hyde._chain = MagicMock()
+    hyde._chain.invoke.return_value = ""
+    result = hyde.augment("test query")
+    assert result == ["test query"]
 
 
 def test_hyde_generation():
