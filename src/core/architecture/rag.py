@@ -1,4 +1,8 @@
+import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+
+from tqdm import tqdm
 
 from src.core.models import RagDataset, RagDatasetAnswer, RagDatasetAnswers, SourceDocument
 
@@ -6,6 +10,8 @@ from .chunking import Chunk, Chunker
 from .index_retrieve import IndexerRetriever
 from .inference import Inference
 from .query_augmenter import QueryAugmenter
+
+logger = logging.getLogger(__name__)
 
 
 class RAG:
@@ -102,16 +108,32 @@ class RAG:
         )
 
     def retrieve_with_queries(self, queries: list[str], top_k: int = 5) -> list[Chunk]:
-        """Retrieve chunks for multiple queries.
+        """Retrieve chunks for multiple queries, merged by best score across all queries.
 
-        Args:
-            queries (list[str]): The list of queries to retrieve chunks for.
-            top_k (int, optional): The number of top chunks to retrieve for each query. Defaults to 5.
+        When the indexer exposes ``retrieve_with_scores``, results from all queries are
+        pooled and ranked by their best L2 distance so that augmented queries (e.g. HyDE
+        hypothetical documents) can contribute to the final top-k rather than being
+        pushed past position k by the original query.
 
-        Returns:
-            list[Chunk]: A merged list of retrieved chunks for all queries, with duplicates removed.
+        Queries at index 0 are embedded as ``search_query``; subsequent queries (e.g.
+        HyDE hypothetical documents) are embedded as ``search_document``.
 
+        Falls back to in-order append when the indexer does not support scored retrieval.
         """
+        retrieve_with_scores = getattr(self.indexer_retriever, "retrieve_with_scores", None)
+        if retrieve_with_scores is not None and callable(retrieve_with_scores):
+            best_score: dict[tuple, float] = {}
+            chunk_by_key: dict[tuple, Chunk] = {}
+            for i, q in enumerate(queries):
+                embed_as_document = i > 0
+                for chunk, score in retrieve_with_scores(q, top_k=top_k, embed_as_document=embed_as_document):
+                    key = self.chunk_key(chunk)
+                    if key not in best_score or score < best_score[key]:
+                        best_score[key] = score
+                        chunk_by_key[key] = chunk
+            sorted_keys = sorted(best_score, key=lambda k: best_score[k])
+            return [chunk_by_key[k] for k in sorted_keys[:top_k]]
+
         merged: list[Chunk] = []
         seen = set()
         for q in queries:
@@ -196,49 +218,63 @@ class RAG:
         answer = self.inference.infer_from_chunks(input_question, retrieved_chunks)
         return answer
 
-    def retrieve_dataset(self, dataset: RagDataset) -> RagDatasetAnswers:
+    def retrieve_dataset(self, dataset: RagDataset, max_workers: int = 4) -> RagDatasetAnswers:
         """Retrieve answers for all questions in a dataset.
 
         Args:
             dataset: The RagDataset containing questions to answer.
+            max_workers: Max parallel threads for retrieval+inference. The inference
+                rate limiter is thread-safe, so threads queue correctly without
+                exceeding API quota. Increase only if your quota allows it.
 
         Returns:
             RagDatasetAnswers containing answers for all questions in the dataset.
 
         """
-        answers_dict = {}
+        questions = list(dataset.questions.items())
 
-        for question_id, question in dataset.questions.items():
-            # Retrieve chunks for this question
+        def _process_question(args):
+            question_id, question = args
             queries = self.augment_queries(question.question)
             retrieved_chunks = self.retrieve_with_queries(queries, top_k=self.indexer_retriever.top_k)
-
-            # Get answer text
             answer_text = self.inference.infer_from_chunks(question.question, retrieved_chunks)
 
-            # Convert chunks to labels (list of strings like "1.2", "1.3") and capture content with 1:1 alignment
             retrieved_chunk_labels = []
             retrieved_chunk_contents = []
             for chunk in retrieved_chunks:
                 labels = chunk.get_labels()
                 if labels:
-                    retrieved_chunk_labels.append(labels[0])  # One label per chunk (1:1 alignment with content)
-                    retrieved_chunk_contents.append(chunk.get_content())  # Capture actual chunk text
+                    retrieved_chunk_labels.append(labels[0])
+                    retrieved_chunk_contents.append(chunk.get_content())
 
-            # Create RagDatasetAnswer
-            dataset_answer = RagDatasetAnswer(
+            return question_id, RagDatasetAnswer(
                 member_of_dataset=dataset.dataset_name,
                 question_id=question_id,
                 answer=answer_text,
                 retrieved_chunks=retrieved_chunk_labels,
-                retrieved_chunks_content=retrieved_chunk_contents,  # Store content for LLM evaluation
+                retrieved_chunks_content=retrieved_chunk_contents,
                 relevant_chunks=question.relevant_chunks,
                 k=self.indexer_retriever.top_k,
             )
 
-            answers_dict[question_id] = dataset_answer
+        answers_dict = {}
+        with tqdm(total=len(questions), desc="Retrieving answers", unit="q", dynamic_ncols=True) as pbar:
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                futures = {executor.submit(_process_question, q): q for q in questions}
+                for future in as_completed(futures):
+                    try:
+                        question_id, dataset_answer = future.result()
+                        answers_dict[question_id] = dataset_answer
+                    except Exception as exc:
+                        question_id, _ = futures[future]
+                        logger.warning("Failed to process question %s: %s", question_id, exc)
+                    finally:
+                        pbar.update(1)
 
-        # Create RagDatasetAnswers with timestamp
+        failed = len(questions) - len(answers_dict)
+        if failed:
+            logger.warning("retrieve_dataset: %d/%d questions failed and were skipped.", failed, len(questions))
+
         return RagDatasetAnswers(
             dataset_name=dataset.dataset_name,
             timestamp=datetime.now().isoformat(),

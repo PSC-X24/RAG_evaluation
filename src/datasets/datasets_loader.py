@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from tqdm import tqdm
 
-from src.components.chunking import BaselineChunker
 from src.core.models import (
     RagDataset,
     RagDatasetQuestion,
@@ -158,67 +157,60 @@ def _resolve_document_content(
     doc: SourceDocument,
     reference_resolver: "ReferenceResolver | None",
 ) -> SourceDocument:
-    """Resolve pronouns and references in a document using full document context.
+    """Resolve pronouns and references in a document page by page.
 
     Args:
         doc: The source document to resolve.
         reference_resolver: Optional resolver to apply. If None, doc is returned unchanged.
 
     Returns:
-        The resolved document with complete_content updated. Original page boundaries
-        are preserved to maintain document structure.
+        The resolved document with both pages_content and complete_content updated.
 
     """
     if reference_resolver is None:
         return doc
 
-    # Resolve the complete_content with full document context
-    # This ensures pronouns and references are resolved correctly across the entire document
+    pages = doc.pages_content or []
+    if not pages:
+        return doc
 
-    chunks_no_overlap = [
-        text_chunk.content
-        for text_chunk in BaselineChunker(chunk_size=1024, overlap_size=0, use_page_breaks=False)._chunk_text(
-            doc.complete_content
-        )
-    ]
+    prev_n = 3  # use up to 3 preceding pages as context
 
-    # Build sliding windows that join up to 5 previous chunks (at most)
-    prev_n = 5
-    chunks_for_resolution: list[list[str]] = []
-    for i, chunk in enumerate(chunks_no_overlap):
-        if not chunk.strip():
+    indices: list[int] = []
+    texts: list[str] = []
+    contexts: list[str] = []
+    for i, page in enumerate(pages):
+        if not page.strip():
             continue
+        indices.append(i)
+        texts.append(page)
         start = max(0, i - prev_n)
-        context = " ".join(chunks_no_overlap[start:i]).strip()
-        if context:
-            chunks_for_resolution.append([chunk, context])
+        contexts.append(" ".join(pages[start:i]).strip())
 
-    # Extract texts and contexts for batch processing
-    texts = [chunk[0] for chunk in chunks_for_resolution]
-    contexts = [chunk[1] for chunk in chunks_for_resolution]
+    if not texts:
+        return doc
 
-    # Resolve all chunks via batch API for efficiency
-    print(f"Resolving {len(texts)} chunks via batch processing...")
-    resolved_chunks = reference_resolver.resolve_references_batch(texts, contexts)
+    print(f"Resolving {len(texts)} pages via batch processing...")
+    resolved_texts = reference_resolver.resolve_references_batch(texts, contexts)
 
-    # Validate resolved chunks are not empty (graceful degradation from LLM errors)
-    if not resolved_chunks:
+    if not resolved_texts:
         print("Warning: Reference resolution returned empty list, returning original document.")
         return doc
 
-    # Reconstruct the document with resolved chunks
-    resolved_doc = SourceDocument(
+    resolved_pages = list(pages)
+    for idx, resolved in zip(indices, resolved_texts):
+        resolved_pages[idx] = resolved
+
+    return SourceDocument(
         id=doc.id,
-        title=doc.title,  # Preserve original title
-        complete_content="\n".join(resolved_chunks),
-        extension=doc.extension,  # Preserve original extension
+        title=doc.title,
+        complete_content="\n".join(resolved_pages),
+        extension=doc.extension,
         description=doc.description
         + "\n\nDocument content with pronouns and references resolved for better context-independence.",
         labels=doc.labels + ["reference_resolved"],
-        pages_content=doc.pages_content,  # Preserve original page boundaries
+        pages_content=resolved_pages,
     )
-
-    return resolved_doc
 
 
 def _dump_docs_to_cache(docs: list[SourceDocument], cache_path: Path) -> None:

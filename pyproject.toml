@@ -1,13 +1,14 @@
 [project]
 name = "rag-evaluation"
 version = "0.1.0"
-description = "Add your description here"
+description = "Benchmarking framework for DenseRAG and E2GraphRAG pipelines with HyDE and ReferenceResolver augmentation strategies"
 readme = "README.md"
 requires-python = "==3.12.9"
 dependencies = [
     "python-dotenv",
     "mistralai>=2.3.2",
     "langchain-core",
+    "langchain-mistralai>=0.2.0",
     "pymupdf",
     "tqdm>=4.67.3",
     "datasets>=4.8.4",
@@ -37,6 +38,8 @@ dependencies = [
     "notebook>=7.5.5",
     "jupyter>=1.1.1",
     "ipykernel>=7.2.0",
+    "seaborn>=0.13.2",
+    "fastcoref>=2.1.6",
 ]
 
 [tool.pytest.ini_options]

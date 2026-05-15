@@ -32,13 +32,16 @@ class DenseRAG(RAG):
         chunk_size: int = 1024,
         top_k: int = 5,
         model: str = "mistral-medium",
+        use_page_breaks: bool = True,
         embedder: EmbeddingClient | None = None,
         inference: Inference | None = None,
         indexer_retriever: IndexerRetriever | None = None,
         chunk_as_propositions_list: bool = False,
     ) -> None:
         chunker: BaselineChunker = (
-            BaselineChunker(chunk_size=chunk_size) if not chunk_as_propositions_list else PropositionChunker()
+            BaselineChunker(chunk_size=chunk_size, use_page_breaks=use_page_breaks)
+            if not chunk_as_propositions_list
+            else PropositionChunker()
         )
         indexer = indexer_retriever or DenseIndexerRetriever(top_k=top_k, embedder=embedder)
         infer = inference or MistralInference(model=model)

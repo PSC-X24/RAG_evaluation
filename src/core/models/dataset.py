@@ -55,7 +55,7 @@ class RagDatasetAnswer(RagAnswer):
 
     member_of_dataset: str  # which dataset this answer is from
     question_id: str  # the id of the question that was asked
-    answer: str  # answer to the question_id from dataset
+    answer: str | None  # answer to the question_id from dataset
     retrieved_chunks: list[str]  # the chunks retrieved from a RAG
     relevant_chunks: list[str] = []  # expected relevant chunks for this question (from dataset)
     retrieved_chunks_content: list[str] = []  # actual content text of retrieved chunks for LLM evaluation
@@ -63,10 +63,10 @@ class RagDatasetAnswer(RagAnswer):
     @model_validator(mode="after")
     def _validate_alignment(self) -> RagDatasetAnswer:
         """Validate 1:1 alignment between retrieved_chunks and retrieved_chunks_content.
-        
+
         This ensures that when both fields are populated, they have the same length.
         This is critical for LLM-as-Judge evaluation which relies on chunk content.
-        
+
         - If both fields are populated and have different lengths, raise an error.
         - If retrieved_chunks_content is empty and retrieved_chunks has data, raise an error
           (LLM-as-Judge cannot evaluate without chunk content).
@@ -74,7 +74,7 @@ class RagDatasetAnswer(RagAnswer):
         """
         num_chunks = len(self.retrieved_chunks)
         num_content = len(self.retrieved_chunks_content)
-        
+
         # Case 1: Both populated - must be 1:1 aligned
         if num_chunks > 0 and num_content > 0 and num_chunks != num_content:
             raise ValueError(
@@ -82,7 +82,7 @@ class RagDatasetAnswer(RagAnswer):
                 f"retrieved_chunks_content ({num_content}). "
                 f"Question ID: {self.question_id}"
             )
-        
+
         # Case 2: Only chunks populated - ERROR (data loss)
         if num_chunks > 0 and num_content == 0:
             raise ValueError(
@@ -90,7 +90,7 @@ class RagDatasetAnswer(RagAnswer):
                 f"retrieved_chunks has {num_chunks} items. LLM-as-Judge evaluation requires "
                 f"chunk content. Ensure retrieved_chunks_content is populated alongside retrieved_chunks."
             )
-        
+
         return self
 
     def to_json(self) -> dict[str, object]:

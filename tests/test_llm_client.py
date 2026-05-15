@@ -122,9 +122,7 @@ class TestAzureHttpCall:
 
     def test_url_construction(self):
         ns = _ChatNamespace("https://my-endpoint.azure.com", "key123", "model-abc", None)
-        with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
-        ) as mock_post:
+        with patch.object(ns._session, "post", return_value=self._mock_post_success()) as mock_post:
             ns._azure_complete(messages=[{"role": "user", "content": "hi"}])
 
         call_args = mock_post.call_args
@@ -132,9 +130,7 @@ class TestAzureHttpCall:
 
     def test_authorization_header(self):
         ns = _ChatNamespace("https://ep.com", "secret-key", None, None)
-        with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
-        ) as mock_post:
+        with patch.object(ns._session, "post", return_value=self._mock_post_success()) as mock_post:
             ns._azure_complete(messages=[])
 
         headers = mock_post.call_args[1]["headers"]
@@ -143,9 +139,7 @@ class TestAzureHttpCall:
 
     def test_model_in_payload(self):
         ns = _ChatNamespace("https://ep.com", "k", "my-model", None)
-        with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
-        ) as mock_post:
+        with patch.object(ns._session, "post", return_value=self._mock_post_success()) as mock_post:
             ns._azure_complete(messages=[{"role": "user", "content": "x"}])
 
         payload = mock_post.call_args[1]["json"]
@@ -153,9 +147,7 @@ class TestAzureHttpCall:
 
     def test_no_model_when_none(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
-        ) as mock_post:
+        with patch.object(ns._session, "post", return_value=self._mock_post_success()) as mock_post:
             ns._azure_complete(messages=[])
 
         payload = mock_post.call_args[1]["json"]
@@ -163,9 +155,7 @@ class TestAzureHttpCall:
 
     def test_temperature_forwarded(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
-        ) as mock_post:
+        with patch.object(ns._session, "post", return_value=self._mock_post_success()) as mock_post:
             ns._azure_complete(messages=[], temperature=0.7)
 
         payload = mock_post.call_args[1]["json"]
@@ -173,9 +163,7 @@ class TestAzureHttpCall:
 
     def test_default_max_tokens(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch(
-            "src.components.inference.azure_mistral_client.requests.post", return_value=self._mock_post_success()
-        ) as mock_post:
+        with patch.object(ns._session, "post", return_value=self._mock_post_success()) as mock_post:
             ns._azure_complete(messages=[])
 
         payload = mock_post.call_args[1]["json"]
@@ -183,10 +171,7 @@ class TestAzureHttpCall:
 
     def test_response_wrapping(self):
         ns = _ChatNamespace("https://ep.com", "k", None, None)
-        with patch(
-            "src.components.inference.azure_mistral_client.requests.post",
-            return_value=self._mock_post_success("hello azure"),
-        ):
+        with patch.object(ns._session, "post", return_value=self._mock_post_success("hello azure")):
             result = ns._azure_complete(messages=[])
 
         assert isinstance(result, _ChatResponse)
@@ -198,7 +183,7 @@ class TestAzureHttpCall:
         ns = _ChatNamespace("https://ep.com", "k", None, None)
         mock_resp = MagicMock()
         mock_resp.raise_for_status.side_effect = req.exceptions.HTTPError("429 Too Many Requests")
-        with patch("src.components.inference.azure_mistral_client.requests.post", return_value=mock_resp):
+        with patch.object(ns._session, "post", return_value=mock_resp):
             with pytest.raises(req.exceptions.HTTPError):
                 ns._azure_complete(messages=[])
 
@@ -411,7 +396,7 @@ class TestFallbackEndToEnd:
         mock_http_resp.json.return_value = {"choices": [{"message": {"content": "azure says hi"}}]}
         mock_http_resp.raise_for_status = MagicMock()
 
-        with patch("src.components.inference.azure_mistral_client.requests.post", return_value=mock_http_resp):
+        with patch.object(client.chat._session, "post", return_value=mock_http_resp):
             resp = client.chat.complete(model="any", messages=[{"role": "user", "content": "test"}])
 
         assert resp.choices[0].message.content == "azure says hi"
@@ -421,7 +406,7 @@ class TestFallbackEndToEnd:
             azure_endpoint="https://ep.azure.com",
             azure_api_key="az-secret",
         )
-        with patch("src.components.inference.azure_mistral_client.requests.post", side_effect=ConnectionError("offline")):
+        with patch.object(client.chat._session, "post", side_effect=ConnectionError("offline")):
             with pytest.raises(RuntimeError, match="Azure chat completion failed"):
                 client.chat.complete(model="ignored", messages=[{"role": "user", "content": "test"}])
 

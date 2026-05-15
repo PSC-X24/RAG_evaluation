@@ -5,10 +5,11 @@ For an explicit path use ``src.components.embedding.embedding_client``."""
 from .embedding_client import (
     AzureCohereEmbedding,
     EmbeddingClient,
-    LocalGemmaEmbedding,
     LocalEmbeddingClient,
+    LocalGemmaEmbedding,
     get_embedder,
 )
+from .symmetric_cohere_embedding import SymmetricCohereEmbedding
 
 __all__ = [
     "AzureCohereEmbedding",
@@ -16,4 +17,5 @@ __all__ = [
     "LocalGemmaEmbedding",
     "LocalEmbeddingClient",
     "get_embedder",
+    "SymmetricCohereEmbedding",
 ]

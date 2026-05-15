@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import time
 
 from src.components.inference.llm_client import get_llm_client
 from src.core.architecture.chunking import Chunk
 from src.core.architecture.inference import Inference
 from src.utils.inference import RateLimiter
+
+logger = logging.getLogger(__name__)
 
 
 class MistralInference(Inference):
@@ -58,7 +61,7 @@ class MistralInference(Inference):
             f"Query: {query}\nAnswer:"
         )
 
-    def infer_from_chunks(self, query: str, retrieved_chunks: list[Chunk]) -> str:  # type: ignore[override]
+    def infer_from_chunks(self, query: str, retrieved_chunks: list[Chunk]) -> str | None:
         prompt = self._build_prompt(query, retrieved_chunks)
         messages = [{"role": "user", "content": prompt}]
         for attempt in range(1, self.max_retries + 1):
@@ -73,7 +76,8 @@ class MistralInference(Inference):
                     backoff_seconds = 2 ** (attempt - 1)
                     time.sleep(backoff_seconds)
                     continue
-                return f"Error during inference: {e}"
+                logger.warning("Inference failed: %s", e)
+                return None
 
 
 __all__ = ["MistralInference"]

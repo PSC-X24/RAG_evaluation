@@ -12,16 +12,21 @@ env
 .vscode/
 .cursor/
 .DS_Store
-.github/copilot-instructions.md
-.github/AGENTS.md
-.github/COMPREHENSIVE_DOCUMENTATION.md
+.github/
+.claude/
 .copilotignore
 config.example.yaml
+CLAUDE.md
+.claudeignore
+.claudeignores
 
 # Cache directories
 .cache/
 cache/
 __pycache__/
+src/components/embedding/cache_embeddings/
+e2graph_baseline/
+e2graph_resolver/
 rag_evaluation.egg-info/
 .ruff_cache
 .pytest_cache
@@ -30,3 +35,10 @@ benchmarks/
 # Notebooks
 .ipynb_checkpoints
 /notebooks/answer_chunks
+results/
+
+# Generated figures (reproduced by scripts/export_figures.py)
+assets/figures/
+
+# Temporary report extraction
+MAP20_rapportfinal.txt
