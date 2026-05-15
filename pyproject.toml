@@ -1,7 +1,7 @@
 [project]
 name = "rag-evaluation"
 version = "0.1.0"
-description = "Add your description here"
+description = "Benchmarking framework for DenseRAG and E2GraphRAG pipelines with HyDE and ReferenceResolver augmentation strategies"
 readme = "README.md"
 requires-python = "==3.12.9"
 dependencies = [

@@ -36,3 +36,9 @@ benchmarks/
 .ipynb_checkpoints
 /notebooks/answer_chunks
 results/
+
+# Generated figures (reproduced by scripts/export_figures.py)
+assets/figures/
+
+# Temporary report extraction
+MAP20_rapportfinal.txt

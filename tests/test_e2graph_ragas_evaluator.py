@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+import asyncio
+import os
+from unittest.mock import MagicMock, patch
 
 import pytest
+from dotenv import load_dotenv
 
 from src.core.models import TextChunk
 from src.evaluation.dataset_mappers import map_hotpotqa, map_vidore_v3
 from src.evaluation.e2graph_ragas_evaluator import E2GraphRagsEvaluator
+
+load_dotenv()
 
 
 def _mock_llm(content: str | None) -> MagicMock:
@@ -174,9 +179,11 @@ class TestE2GraphRagsEvaluator:
 
         assert result["faithfulness"] == pytest.approx(0.75)
 
-    def test_faithfulness_error_path_clamps_to_zero(self) -> None:
-        """LLM returning no Likert digit should produce 0.0, not -0.25."""
-        llm = _mock_llm("YES")  # no digit 1-5 → raw=0.0 → without clamp: -0.25
+    def test_faithfulness_no_likert_digit_returns_nan(self) -> None:
+        """LLM returning no Likert digit should produce nan (unscoreable, not 0.0)."""
+        import math
+
+        llm = _mock_llm("YES")  # no digit 1-5 → _parse_likert_score returns nan
         evaluator = E2GraphRagsEvaluator(llm, batch_size=1)
 
         result = evaluator.evaluate_answer(
@@ -185,7 +192,7 @@ class TestE2GraphRagsEvaluator:
             context=[TextChunk(content="Context.")],
         )
 
-        assert result["faithfulness"] >= 0.0
+        assert math.isnan(result["faithfulness"])
 
     def test_max_calls_per_second_accepted(self) -> None:
         """E2GraphRagsEvaluator should accept max_calls_per_second without error."""
@@ -200,6 +207,34 @@ class TestE2GraphRagsEvaluator:
         llm = _mock_llm("YES")
         with pytest.raises(ValueError, match="max_calls_per_second"):
             E2GraphRagsEvaluator(llm, max_calls_per_second=0.0)
+
+    def test_context_relevance_exception_returns_nan(self) -> None:
+        """LLM exception during ctx_relevance scoring should produce nan."""
+        import math
+
+        llm = MagicMock()
+        llm.chat.complete.side_effect = RuntimeError("503 Service Unavailable")
+        evaluator = E2GraphRagsEvaluator(llm, batch_size=1)
+
+        result = evaluator.evaluate_answer(
+            query="Q?", answer="A", context=[TextChunk(content="C.")]
+        )
+
+        assert math.isnan(result["context_relevance"])
+
+    def test_faithfulness_exception_returns_nan(self) -> None:
+        """LLM exception during faithfulness scoring should produce nan."""
+        import math
+
+        llm = MagicMock()
+        llm.chat.complete.side_effect = RuntimeError("503 Service Unavailable")
+        evaluator = E2GraphRagsEvaluator(llm, batch_size=1)
+
+        result = evaluator.evaluate_answer(
+            query="Q?", answer="A", context=[TextChunk(content="C.")]
+        )
+
+        assert math.isnan(result["faithfulness"])
 
     def test_faithfulness_last_digit_not_first(self) -> None:
         """Faithfulness regex should use the LAST 1-5 digit, not the first incidental one."""
@@ -217,3 +252,108 @@ class TestE2GraphRagsEvaluator:
 
 
 # Tests for async RAGAS batch evaluation are skipped (implementation details tested via synchronous evaluate_batch)
+
+
+_has_azure_llm = bool(os.getenv("AZURE_MISTRALAI_API_ENDPOINT") and os.getenv("AZURE_MISTRALAI_API_KEY"))
+
+
+@pytest.mark.skipif(not _has_azure_llm, reason="Azure Mistral credentials not set")
+def test_e2graph_azure_smoke() -> None:
+    """Real Azure API smoke test — verifies evaluator fires all three metrics end-to-end."""
+    from src.components.inference.llm_client import get_llm_client
+
+    with patch.dict(os.environ, {"LLM_PROVIDER": "azure"}, clear=False):
+        llm = get_llm_client()
+
+    model = os.getenv("AZURE_MISTRALAI_MODEL") or "mistral-medium"
+    evaluator = E2GraphRagsEvaluator(llm, batch_size=1, model=model, max_calls_per_second=0.7)
+
+    result = evaluator.evaluate_answer(
+        query="What is the capital of France?",
+        answer="Paris",
+        context=[TextChunk(content="Paris is the capital of France and a major European city.")],
+        expected_answer="Paris",
+    )
+
+    assert set(result.keys()) == {"context_relevance", "faithfulness", "answer_correctness"}
+    for key, val in result.items():
+        assert isinstance(val, float), f"{key} must be float, got {type(val)}"
+        assert 0.0 <= val <= 1.0, f"{key}={val} out of [0, 1]"
+
+
+# ---------------------------------------------------------------------------
+# Notebook-condition tests: evaluate_batch called from a running event loop
+# (simulates a Jupyter cell — _run_coroutine must use ThreadPoolExecutor path)
+# ---------------------------------------------------------------------------
+
+
+def test_notebook_condition_mock_llm() -> None:
+    """evaluate_batch from a running event loop (Jupyter path) must complete without error."""
+    llm = _mock_llm("YES")
+    evaluator = E2GraphRagsEvaluator(llm, batch_size=2)
+
+    queries = ["Q1?", "Q2?", "Q3?"]
+    answers = ["A1", "A2", "A3"]
+    chunks = [[TextChunk(content=f"C{i}")] for i in range(3)]
+    expected = ["A1", "A2", "A3"]
+
+    async def _in_running_loop():
+        # asyncio.get_running_loop() succeeds here → _run_coroutine uses ThreadPoolExecutor
+        return evaluator.evaluate_batch(queries, answers, chunks, expected_answers=expected)
+
+    results = asyncio.run(_in_running_loop())
+
+    assert len(results) == 3
+    for r in results:
+        assert set(r.keys()) == {"context_relevance", "faithfulness", "answer_correctness"}
+        assert r["context_relevance"] == 1.0
+        assert r["answer_correctness"] == 1.0
+
+
+def test_notebook_condition_none_answers() -> None:
+    """None answers in a running-loop call must produce NaN rows, not exceptions."""
+    llm = _mock_llm("YES")
+    evaluator = E2GraphRagsEvaluator(llm, batch_size=2)
+
+    queries = ["Q1?", "Q2?"]
+    answers = [None, "A2"]
+    chunks = [[TextChunk(content="C1")], [TextChunk(content="C2")]]
+
+    async def _in_running_loop():
+        return evaluator.evaluate_batch(queries, answers, chunks)
+
+    results = asyncio.run(_in_running_loop())
+
+    import math
+    assert len(results) == 2
+    assert math.isnan(results[0]["context_relevance"])
+    assert results[1]["context_relevance"] == 1.0
+
+
+@pytest.mark.skipif(not _has_azure_llm, reason="Azure Mistral credentials not set")
+def test_e2graph_azure_notebook_condition() -> None:
+    """Real Azure smoke test called from a running event loop (true notebook condition)."""
+    from src.components.inference.llm_client import get_llm_client
+
+    with patch.dict(os.environ, {"LLM_PROVIDER": "azure"}, clear=False):
+        llm = get_llm_client()
+
+    model = os.getenv("AZURE_MISTRALAI_MODEL") or "mistral-medium"
+    evaluator = E2GraphRagsEvaluator(llm, batch_size=1, model=model, max_calls_per_second=0.7)
+
+    async def _in_running_loop():
+        return evaluator.evaluate_batch(
+            queries=["What is the capital of France?"],
+            answers=["Paris"],
+            contexts_list=[[TextChunk(content="Paris is the capital of France and a major European city.")]],
+            expected_answers=["Paris"],
+        )
+
+    results = asyncio.run(_in_running_loop())
+
+    assert len(results) == 1
+    result = results[0]
+    assert set(result.keys()) == {"context_relevance", "faithfulness", "answer_correctness"}
+    for key, val in result.items():
+        assert isinstance(val, float), f"{key} must be float, got {type(val)}"
+        assert 0.0 <= val <= 1.0, f"{key}={val} out of [0, 1]"

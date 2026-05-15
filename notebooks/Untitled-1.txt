@@ -1,4 +1,0 @@
-precision@k	recall	f1	ndcg	mrr	hit_rate	ctx_relevance	faithfulness	answer_correct	answer_correct_zero_rate
-Config										
-dense_baseline	0.327	0.598	0.356	0.774	0.713	0.921	0.736	0.117	0.582	0.418
-dense_resolver	0.327	0.598	0.356	0.774	0.713	0.921	0.758	0.133	0.569	0.431
