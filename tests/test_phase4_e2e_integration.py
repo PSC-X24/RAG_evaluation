@@ -4,11 +4,7 @@ from __future__ import annotations
 
 import time
 import unittest
-from unittest.mock import MagicMock, patch
 
-from src.components.chunking import BaselineChunker
-from src.core.architecture.rag import RAG
-from src.core.models import RagDatasetAnswer, SourceDocument
 from src.evaluation.batch_executor import BatchExecutor
 from src.utils.inference.rate_limiter import RateLimiter
 
@@ -28,13 +24,14 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
     def test_end_to_end_batch_scoring_pipeline(self):
         """Test full batch scoring pipeline with rate limiting and parallelism.
-        
+
         Simulates a complete evaluation workflow:
         1. Setup rate limiter with debug disabled
         2. Execute batch scoring with 10 items
         3. Verify all items scored correctly
         4. Check rate limiter was called (implicit - no exceptions)
         """
+
         # Setup mock scoring function
         def mock_score(qa_pair):
             question, answer = qa_pair
@@ -43,9 +40,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
             return len(question) + len(answer)
 
         # Create test data: (question, answer) pairs
-        qa_pairs = [
-            (f"Question {i}", f"Answer {i}") for i in range(10)
-        ]
+        qa_pairs = [(f"Question {i}", f"Answer {i}") for i in range(10)]
 
         # Execute batch scoring
         results = self.batch_executor.execute(
@@ -62,7 +57,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
     def test_end_to_end_with_rate_limiter_debug(self):
         """Test pipeline with rate limiter debug enabled.
-        
+
         Verifies that debug flag doesn't break functionality and produces
         debug output (captured via print statements).
         """
@@ -92,7 +87,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
     def test_end_to_end_error_handling_and_retry(self):
         """Test pipeline error handling with automatic retry logic.
-        
+
         Simulates a scenario where:
         1. First 3 items fail initially (exception)
         2. Retry recovers most items
@@ -123,7 +118,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
     def test_rate_limiter_backward_compatibility(self):
         """Test that rate limiter remains backward compatible.
-        
+
         Verifies:
         1. wait_if_needed() still works (single call)
         2. wait_for_batch(1) equivalent to wait_if_needed()
@@ -147,7 +142,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
     def test_hyde_cache_hit_rate(self):
         """Test HyDE cache functionality and hit rate calculation.
-        
+
         Verifies:
         1. Cache stores and retrieves embeddings
         2. Hit rate calculation is correct
@@ -187,7 +182,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
     def test_batch_executor_progress_reporting(self):
         """Test batch executor progress reporting functionality.
-        
+
         Verifies:
         1. Progress reporting doesn't break execution
         2. All items still processed correctly
@@ -201,7 +196,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
         )
 
         def mock_score(item):
-            return item ** 2
+            return item**2
 
         items = list(range(1, 6))
 
@@ -216,12 +211,13 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
     def test_concurrent_batch_execution_ordering(self):
         """Test that concurrent execution preserves input ordering.
-        
+
         Verifies:
         1. Result order matches input order
         2. All items processed
         3. No items duplicated or dropped
         """
+
         def mock_score(item):
             # Simulate variable latency
             time.sleep(0.01 * (1 + item % 3))
@@ -245,7 +241,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
     def test_full_pipeline_integration_with_all_components(self):
         """Integration test combining rate limiting, batching, and caching.
-        
+
         Verifies:
         1. Rate limiter prevents too-fast requests
         2. Batch executor runs efficiently
@@ -256,7 +252,7 @@ class TestPhase4E2EIntegration(unittest.TestCase):
 
         cache = HyDECache(max_size=100)
         limiter = RateLimiter(max_calls_per_second=10.0)
-        executor = BatchExecutor(
+        BatchExecutor(
             rate_limiter=limiter,
             batch_size=5,
             max_retries=1,

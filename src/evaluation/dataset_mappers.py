@@ -38,8 +38,6 @@ def map_hotpotqa(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "query": item.get("question", ""),
         "answer": item.get("answer", ""),
-        "context": "\n".join(
-            [fact[0] for group in item.get("supporting_facts", []) for fact in group]
-        ),
+        "context": "\n".join([fact[0] for group in item.get("supporting_facts", []) for fact in group]),
         "expected_answer": item.get("answer", ""),
     }

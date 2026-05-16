@@ -16,7 +16,7 @@ from src.core.models import Chunk
 
 def test_reference_resolver_edge_case_malformed_responses():
     """Edge case: LLM returns slightly malformed/messy responses."""
-    resolver = ReferenceResolver()
+    resolver = ReferenceResolver(use_llm=True)
 
     # Real-world scenario: 10 chunks with some reference pronouns
     texts = [f"He said chunk {i} is important. She agrees." for i in range(10)]
@@ -42,9 +42,7 @@ def test_reference_resolver_edge_case_malformed_responses():
 
         mock_llm.side_effect = [batch1, batch2]
 
-        results = resolver.resolve_references_batch(
-            texts, batch_size=5, use_parallel=False
-        )
+        results = resolver.resolve_references_batch(texts, batch_size=5, use_parallel=False)
 
     print("\n[TEST] Edge Case: Malformed/out-of-order responses")
 
@@ -64,7 +62,7 @@ def test_reference_resolver_edge_case_malformed_responses():
 
 def test_reference_resolver_edge_case_high_variance_chunk_sizes():
     """Edge case: Chunks with very different lengths."""
-    resolver = ReferenceResolver()
+    resolver = ReferenceResolver(use_llm=True)
 
     # Mix of very short and very long chunks
     texts = [
@@ -83,9 +81,7 @@ def test_reference_resolver_edge_case_high_variance_chunk_sizes():
         )
         mock_llm.return_value = response
 
-        results = resolver.resolve_references_batch(
-            texts, batch_size=5, use_parallel=False
-        )
+        results = resolver.resolve_references_batch(texts, batch_size=5, use_parallel=False)
 
     print("[TEST] Edge Case: High-variance chunk sizes")
     assert len(results) == 4, f"Expected 4 results, got {len(results)}"
@@ -104,10 +100,7 @@ def test_proposition_extractor_edge_case_extraction_failures():
     """
     extractor = PropositionExtractor()
 
-    chunks = [
-        Chunk(content=f"Fact {i}: Contains important information.", document_id="doc1")
-        for i in range(6)
-    ]
+    chunks = [Chunk(content=f"Fact {i}: Contains important information.", document_id="doc1") for i in range(6)]
 
     with patch.object(extractor, "_call_llm_with_prompt") as mock_llm:
         # Response with 5 out of 6 chunks (83% > 80% threshold)
@@ -122,9 +115,7 @@ def test_proposition_extractor_edge_case_extraction_failures():
         )
         mock_llm.return_value = batch_response
 
-        results = extractor.chunks_to_propositions_batch(
-            chunks, batch_size=6, use_parallel=False
-        )
+        results = extractor.chunks_to_propositions_batch(chunks, batch_size=6, use_parallel=False)
 
     print("[TEST] Edge Case: Partial extraction (meets 80% tolerance)")
     assert len(results) == 6, f"Expected 6 results, got {len(results)}"
@@ -141,7 +132,7 @@ def test_proposition_extractor_edge_case_extraction_failures():
 
 def test_batching_preserves_semantics_across_batch_boundaries():
     """Critical: Verify batching doesn't lose semantic information at batch boundaries."""
-    resolver = ReferenceResolver()
+    resolver = ReferenceResolver(use_llm=True)
 
     # Create chunks where later chunks depend on understanding earlier context
     texts = [
@@ -163,17 +154,12 @@ def test_batching_preserves_semantics_across_batch_boundaries():
         )
         mock_llm.return_value = response
 
-        results = resolver.resolve_references_batch(
-            texts, batch_size=5, use_parallel=False
-        )
+        results = resolver.resolve_references_batch(texts, batch_size=5, use_parallel=False)
 
     print("[TEST] Batching Boundary Semantics")
 
     # Verify ONE LLM call (all chunks combined for better context)
-    assert mock_llm.call_count == 1, (
-        f"Expected 1 LLM call (all chunks combined for context), "
-        f"got {mock_llm.call_count}"
-    )
+    assert mock_llm.call_count == 1, f"Expected 1 LLM call (all chunks combined for context), got {mock_llm.call_count}"
     print("  [OK] Batching combined all chunks (1 LLM call)")
 
     # Verify all chunks processed correctly
@@ -195,9 +181,9 @@ if __name__ == "__main__":
     test_proposition_extractor_edge_case_extraction_failures()
     test_batching_preserves_semantics_across_batch_boundaries()
 
-    print("="*60)
+    print("=" * 60)
     print("ALL EDGE CASE TESTS PASSED [OK]")
-    print("="*60)
+    print("=" * 60)
     print("\nWhat we tested:")
     print("1. Robustness to malformed LLM responses")
     print("2. Handling of extreme chunk size variations")

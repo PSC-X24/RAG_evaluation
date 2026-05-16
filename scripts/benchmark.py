@@ -12,10 +12,10 @@ metrics with the project evaluator, and prints per-run plus aggregated results.
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-import sys
 from time import perf_counter
 from typing import Any
 
@@ -24,11 +24,10 @@ from tqdm import tqdm
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.core.models import RagDatasetAnswer, RagDatasetAnswers, SourceDocument
-from src.datasets import VidoreV3ComputerScience, VidoreV3Hr, VidoreV3Industrial, load_documents_from_dataset
-from src.evaluation.evaluator import evaluate_metrics_for_dataset
-from src.pipelines.dense_rag import DenseRAG
-
+from src.core.models import RagDatasetAnswer, RagDatasetAnswers, SourceDocument  # noqa: E402
+from src.datasets import VidoreV3Hr, load_documents_from_dataset  # noqa: E402
+from src.evaluation.evaluator import evaluate_metrics_for_dataset  # noqa: E402
+from src.pipelines.dense_rag import DenseRAG  # noqa: E402
 
 METRIC_NAMES: tuple[str, ...] = (
     "precision",

@@ -1,4 +1,5 @@
 """Symmetric Cohere embedding: forces input_type='text' for both query and document sides."""
+
 from __future__ import annotations
 
 from src.components.embedding.azure_embedding_client import AzureCohereEmbedding

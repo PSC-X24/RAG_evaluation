@@ -29,13 +29,16 @@ class EmbeddingClient(EmbeddingClientBase):
     ) -> None:
         self._providers: list[object] = []
         if azure_endpoint and azure_api_key:
-            self._providers.append(AzureCohereEmbedding(endpoint=azure_endpoint, api_key=azure_api_key, model=azure_model))
+            self._providers.append(
+                AzureCohereEmbedding(endpoint=azure_endpoint, api_key=azure_api_key, model=azure_model)
+            )
         elif enforce_azure:
             raise ValueError("Azure Cohere configuration is incomplete but enforce_azure is True.")
         self._providers.append(LocalEmbeddingClient(model_name=fallback_model_name))
 
     def embed(self, text: str, input_type: str = "search_query", to_cache: bool = True) -> list[float]:
-        return self.embed_batch([text], batch_size=1, input_type=input_type, to_cache=to_cache)[0]
+        _ = to_cache
+        return self.embed_batch([text], batch_size=1, input_type=input_type)[0]
 
     def embed_batch(
         self,

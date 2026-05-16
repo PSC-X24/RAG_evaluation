@@ -113,7 +113,9 @@ class DenseIndexerRetriever(IndexerRetriever):
                 seen.add(idx)
         return [self._stored_chunks[i] for i in unique_indices]
 
-    def retrieve_with_scores(self, query: str, top_k: int = 5, embed_as_document: bool = False) -> list[tuple[Chunk, float]]:
+    def retrieve_with_scores(
+        self, query: str, top_k: int = 5, embed_as_document: bool = False
+    ) -> list[tuple[Chunk, float]]:
         """Retrieve chunks with their L2 distances for score-ranked merging."""
         if self.database.index is None or not self._stored_chunks:
             return []

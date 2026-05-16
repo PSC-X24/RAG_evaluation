@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from src.utils.inference import RateLimiter
 
 from .azure_mistral_client import MistralAzure
-from .local_gemma_client import LocalGemma
+from .local_gemma_client import LocalGemma, _LocalGemmaChatNamespace
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +42,9 @@ def get_llm_client(verbose: bool = False) -> MistralAzure | LocalGemma:
     load_dotenv()
     provider = (os.getenv("LLM_PROVIDER") or "local_gemma").strip().lower()
 
-    if _CACHED_LLM_CLIENT is not None and _CACHED_PROVIDER == provider:
-        return _CACHED_LLM_CLIENT
-
     if provider in {"local", "local_gemma", "gemma"}:
+        if _CACHED_LLM_CLIENT is not None and _CACHED_PROVIDER == provider:
+            return _CACHED_LLM_CLIENT
         local_model = os.getenv("LOCAL_LLM_MODEL") or "google/gemma-3-4b-it"
         local_device = os.getenv("LOCAL_LLM_DEVICE") or "cuda"
         if verbose:
@@ -65,6 +64,9 @@ def get_llm_client(verbose: bool = False) -> MistralAzure | LocalGemma:
             "AZURE_MISTRALAI_API_KEY and/or MISTRAL_API_KEY in your "
             "environment or .env file."
         )
+
+    if _CACHED_LLM_CLIENT is not None and _CACHED_PROVIDER == provider:
+        return _CACHED_LLM_CLIENT
 
     _CACHED_LLM_CLIENT = MistralAzure(
         azure_endpoint=azure_endpoint,
@@ -150,3 +152,12 @@ def get_default_llm(verbose: bool = False) -> LLMPipelineWrapper:
     default_model = os.getenv("LOCAL_LLM_MODEL") or os.getenv("AZURE_MISTRALAI_MODEL") or "google/gemma-3-4b-it"
     return LLMPipelineWrapper(get_llm_client(verbose=verbose), default_model, verbose=verbose)
 
+
+__all__ = [
+    "LLMPipelineWrapper",
+    "LocalGemma",
+    "MistralAzure",
+    "get_default_llm",
+    "get_llm_client",
+    "_LocalGemmaChatNamespace",
+]

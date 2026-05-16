@@ -243,5 +243,3 @@ class AzureCohereEmbedding(EmbeddingClientBase):
         if isinstance(status, int) and (status == 429 or 500 <= status < 600):
             return True
         return "rate" in str(exc).lower() or "timeout" in str(exc).lower()
-
-

@@ -146,9 +146,7 @@ def test_resolve_with_context_strips_context_from_result():
     text = "He wrote the code."
     combined = context + _SEP + text
     he_start = combined.index("He")
-    mock_model.predict.return_value = [
-        _make_pred([[(0, 3), (he_start, he_start + 2)]], [["Bob", "He"]])
-    ]
+    mock_model.predict.return_value = [_make_pred([[(0, 3), (he_start, he_start + 2)]], [["Bob", "He"]])]
     result = r.resolve_references(text, context=context)
     assert _SEP not in result
     assert context not in result
@@ -217,9 +215,7 @@ def test_batch_with_context_sep_extraction_with_real_replacement():
     # Span for "Bob" in combined, and "He" in combined
     bob_start, bob_end = 0, 3
     he_start = combined.index("He")
-    mock_model.predict.return_value = [
-        _make_pred([[(bob_start, bob_end), (he_start, he_start + 2)]], [["Bob", "He"]])
-    ]
+    mock_model.predict.return_value = [_make_pred([[(bob_start, bob_end), (he_start, he_start + 2)]], [["Bob", "He"]])]
     results = r.resolve_references_batch([text], [context])
     assert len(results) == 1
     assert _SEP not in results[0]

@@ -230,6 +230,9 @@ class PropositionExtractor:
         matches = re.findall(pattern, response, re.DOTALL | re.IGNORECASE)
 
         if not matches:
+            if expected_count == 1:
+                propositions = self._parse_propositions(response)
+                return [propositions] if propositions else []
             return []
 
         # Sort by chunk number
@@ -333,7 +336,7 @@ class PropositionExtractor:
             A list of lists — for each input chunk, the corresponding
             sub-list contains its extracted proposition chunks.
         """
-        return self.chunks_to_propositions_batch(chunks, batch_size=5)
+        return [self.chunk_to_propositions(chunk) for chunk in chunks]
 
     def chunks_to_propositions_batch(
         self,
@@ -524,13 +527,13 @@ class PropositionExtractor:
         - Apply rate limit ONCE for all batches (wait_for_batch) before executor submission
         - Batches inside executor make concurrent LLM calls WITHOUT re-acquiring locks
         - Result: True parallelism! 5 batches × 0.7 calls/sec = ~1.5 seconds concurrent, not 7.1 seconds
-        
+
         This enables true parallelism at the batch level while still respecting global rate limits.
         """
         # Apply rate limiting once for all batches BEFORE submitting to executor.
         # This prevents lock contention and enables full parallelism across all batches.
         self.rate_limiter.wait_for_batch(len(batches))
-        
+
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             # Submit all batch jobs concurrently (no additional rate limiting needed)
             future_to_batch = {}

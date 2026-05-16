@@ -17,11 +17,11 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.core.models import RagDatasetAnswer, RagDatasetAnswers
-from src.datasets.datasets_loader import load_dataset, load_documents_from_dataset
-from src.evaluation.evaluator import evaluate_metrics_for_dataset
-from src.evaluation.llm_as_judge import binary_score
-from src.pipelines.dense_rag import DenseRAG
+from src.core.models import RagDatasetAnswer, RagDatasetAnswers  # noqa: E402
+from src.datasets.datasets_loader import load_dataset, load_documents_from_dataset  # noqa: E402
+from src.evaluation.evaluator import evaluate_metrics_for_dataset  # noqa: E402
+from src.evaluation.llm_as_judge import binary_score  # noqa: E402
+from src.pipelines.dense_rag import DenseRAG  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:

@@ -130,7 +130,9 @@ class E2GraphDatabase(Database):
             stage_bar.set_postfix_str("summary tree done")
             stage_bar.update(1)
             tqdm.write("Summary tree built. Now building entity graph...")
-            self.entity_graph.build_graph(text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache)
+            self.entity_graph.build_graph(
+                text_chunks, nlp=self.nlp, cache_folder=self.cache_folder, use_cache=use_cache
+            )
             stage_bar.set_postfix_str("entity graph done")
             stage_bar.update(1)
         tqdm.write("Entity graph built.")
@@ -339,7 +341,10 @@ class E2GraphIndexerRetriever(IndexerRetriever):
         - Multiple propositions sharing the same parent → deduplicated to one chunk.
         - ``_leaf_to_parent`` empty (normal mode) → chunks returned unchanged.
         """
-        if not self._leaf_to_parent and not self._leaf_to_chunk_info:
+        leaf_to_parent = getattr(self, "_leaf_to_parent", {})
+        leaf_to_chunk_info = getattr(self, "_leaf_to_chunk_info", {})
+
+        if not leaf_to_parent and not leaf_to_chunk_info:
             return chunks
 
         expanded: list[Chunk] = []
@@ -352,8 +357,8 @@ class E2GraphIndexerRetriever(IndexerRetriever):
             document_id: int | None = None
             document_title: str | None = None
             for lid in leaf_ids:
-                parent_text = self._leaf_to_parent.get(lid)
-                leaf_info = self._leaf_to_chunk_info.get(lid)
+                parent_text = leaf_to_parent.get(lid)
+                leaf_info = leaf_to_chunk_info.get(lid)
                 if leaf_info:
                     if document_id is None:
                         document_id = leaf_info.get("document_id")
@@ -361,7 +366,7 @@ class E2GraphIndexerRetriever(IndexerRetriever):
                         document_title = leaf_info.get("document_title")
                     page_span = leaf_info.get("page_span") or []
                     merged_page_span.extend(page_span)
-                if parent_text is not None and not self._leaf_to_chunk_info:
+                if parent_text is not None and not leaf_to_chunk_info:
                     break
             normalized_page_span = sorted(set(merged_page_span)) if merged_page_span else None
 

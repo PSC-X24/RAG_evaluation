@@ -4,7 +4,8 @@ Reads results/vidore_v3_hr_k10/*.json (produced by augmentation_comparison.ipynb
 and runs the same visualization cells without requiring model or dataset loading.
 """
 
-import json, math
+import json
+import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -20,14 +21,14 @@ DATASET_NAME = "vidore_v3_hr"
 TOP_K = 10
 
 CONFIGS = [
-    {"name": "dense_baseline",         "rag": "dense"},
-    {"name": "dense_hyde",             "rag": "dense"},
-    {"name": "dense_resolver",         "rag": "dense"},
-    {"name": "e2graph_baseline",       "rag": "e2graph"},
-    {"name": "e2graph_hyde",           "rag": "e2graph"},
-    {"name": "e2graph_resolver",       "rag": "e2graph"},
+    {"name": "dense_baseline", "rag": "dense"},
+    {"name": "dense_hyde", "rag": "dense"},
+    {"name": "dense_resolver", "rag": "dense"},
+    {"name": "e2graph_baseline", "rag": "e2graph"},
+    {"name": "e2graph_hyde", "rag": "e2graph"},
+    {"name": "e2graph_resolver", "rag": "e2graph"},
     {"name": "e2graph_dense_baseline", "rag": "e2graph_dense"},
-    {"name": "e2graph_dense_hyde",     "rag": "e2graph_dense"},
+    {"name": "e2graph_dense_hyde", "rag": "e2graph_dense"},
     {"name": "e2graph_dense_resolver", "rag": "e2graph_dense"},
 ]
 
@@ -51,32 +52,42 @@ for cfg in CONFIGS:
     ragas = data["ragas"]
 
     scores = [v["scores"] for v in answers.values() if v.get("scores")]
-    rows.append({
-        "Config": name,
-        "precision@k": avg([s.get("precision") for s in scores]),
-        "recall":      avg([s.get("recall")    for s in scores]),
-        "f1":          avg([s.get("f1")        for s in scores]),
-        "ndcg":        avg([s.get("ndcg")      for s in scores]),
-        "mrr":         avg([s.get("mrr")       for s in scores]),
-        "hit_rate":    avg([s.get("hit_rate")  for s in scores]),
-        "ctx_relevance": avg([x.get("context_relevance") for x in ragas]),
-        "faithfulness":  avg([x.get("faithfulness")      for x in ragas]),
-        "answer_correct": avg([x.get("answer_correctness") for x in ragas]),
-    })
+    rows.append(
+        {
+            "Config": name,
+            "precision@k": avg([s.get("precision") for s in scores]),
+            "recall": avg([s.get("recall") for s in scores]),
+            "f1": avg([s.get("f1") for s in scores]),
+            "ndcg": avg([s.get("ndcg") for s in scores]),
+            "mrr": avg([s.get("mrr") for s in scores]),
+            "hit_rate": avg([s.get("hit_rate") for s in scores]),
+            "ctx_relevance": avg([x.get("context_relevance") for x in ragas]),
+            "faithfulness": avg([x.get("faithfulness") for x in ragas]),
+            "answer_correct": avg([x.get("answer_correctness") for x in ragas]),
+        }
+    )
     print(f"  loaded: {name}")
 
 df = pd.DataFrame(rows).set_index("Config")
 print(df.round(3))
 
-IR_COLS    = ["precision@k", "recall", "f1", "ndcg", "mrr", "hit_rate"]
+IR_COLS = ["precision@k", "recall", "f1", "ndcg", "mrr", "hit_rate"]
 RAGAS_COLS = ["ctx_relevance", "faithfulness", "answer_correct"]
-ALL_COLS   = [c for c in IR_COLS + RAGAS_COLS if c in df.columns]
+ALL_COLS = [c for c in IR_COLS + RAGAS_COLS if c in df.columns]
 
 # ── 1. Heatmap ────────────────────────────────────────────────────────────────
 fig_heat, ax_heat = plt.subplots(figsize=(14, max(3, len(df) * 0.9 + 1)))
 sns.heatmap(
-    df[ALL_COLS], ax=ax_heat, annot=True, fmt=".3f", cmap="YlGn",
-    vmin=0, vmax=1, linewidths=0.5, cbar=True, annot_kws={"size": 9},
+    df[ALL_COLS],
+    ax=ax_heat,
+    annot=True,
+    fmt=".3f",
+    cmap="YlGn",
+    vmin=0,
+    vmax=1,
+    linewidths=0.5,
+    cbar=True,
+    annot_kws={"size": 9},
 )
 ax_heat.axvline(len(IR_COLS), color="white", linewidth=3)
 ax_heat.set_title(f"All Metrics — {DATASET_NAME} (top_k={TOP_K})", fontsize=13)
@@ -88,7 +99,7 @@ plt.close()
 print("Saved heatmap.png")
 
 # ── 2. Radar ──────────────────────────────────────────────────────────────────
-n_met  = len(ALL_COLS)
+n_met = len(ALL_COLS)
 angles = np.linspace(0, 2 * np.pi, n_met, endpoint=False).tolist() + [0]
 
 fig_radar, ax_radar = plt.subplots(figsize=(8, 8), subplot_kw={"projection": "polar"})

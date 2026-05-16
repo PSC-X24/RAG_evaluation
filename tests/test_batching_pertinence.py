@@ -21,7 +21,7 @@ def test_batching_pertinence_reference_resolver():
     """
     print("\n[PERTINENCE] Reference Resolver - Does batching help quality?")
 
-    resolver = ReferenceResolver()
+    resolver = ReferenceResolver(use_llm=True)
 
     # Chunks with ambiguous pronouns (need context to resolve)
     chunk1 = "John met Mary. She gave him a book."
@@ -55,13 +55,10 @@ def test_batching_pertinence_reference_resolver():
     with patch.object(resolver, "_call_llm_with_prompt") as mock_llm:
         # Batch - LLM sees full context, much better resolution
         mock_llm.return_value = (
-            "1. John met Mary. Mary gave John a book.\n"
-            "2. John thanked Mary for it. Mary smiled at John.\n"
+            "1. John met Mary. Mary gave John a book.\n2. John thanked Mary for it. Mary smiled at John.\n"
         )
 
-        batched_results = resolver.resolve_references_batch(
-            [chunk1, chunk2], batch_size=5, use_parallel=False
-        )
+        batched_results = resolver.resolve_references_batch([chunk1, chunk2], batch_size=5, use_parallel=False)
 
     print(f"    Chunk 1: {batched_results[0][:50]}...")
     print(f"    Chunk 2: {batched_results[1][:50]}...")
@@ -87,18 +84,9 @@ def test_batching_pertinence_propositions():
 
     # Multi-chunk narrative with cross-chunk semantic relationships
     chunks = [
-        Chunk(
-            content="Alice started a company called TechFlow.",
-            document_id="doc1"
-        ),
-        Chunk(
-            content="She hired Bob and Charlie as co-founders.",
-            document_id="doc1"
-        ),
-        Chunk(
-            content="They developed a new AI framework.",
-            document_id="doc1"
-        ),
+        Chunk(content="Alice started a company called TechFlow.", document_id="doc1"),
+        Chunk(content="She hired Bob and Charlie as co-founders.", document_id="doc1"),
+        Chunk(content="They developed a new AI framework.", document_id="doc1"),
     ]
 
     # Test 1: Per-chunk (would lose semantic relationships)
@@ -122,9 +110,7 @@ def test_batching_pertinence_propositions():
             "The framework is part of TechFlow products.\n"
         )
 
-        results = extractor.chunks_to_propositions_batch(
-            chunks, batch_size=3, use_parallel=False
-        )
+        results = extractor.chunks_to_propositions_batch(chunks, batch_size=3, use_parallel=False)
 
     # Check if relationships are preserved
     all_props = []
@@ -132,15 +118,14 @@ def test_batching_pertinence_propositions():
         for prop in prop_list:
             all_props.append(prop.content if hasattr(prop, "content") else str(prop))
 
-    has_relationships = any(
-        "Alice" in p and "Bob" in p
-        for p in all_props
-    )
+    has_relationships = any("Alice" in p and "Bob" in p for p in all_props)
 
     print(f"  Propositions extracted: {len(all_props)}")
     print(f"  Entity relationships captured: {has_relationships}")
 
-    print(f"\n  [PERTINENCE VERDICT]: Batching {'CAPTURES' if has_relationships else 'MISSES'} cross-chunk relationships")
+    print(
+        f"\n  [PERTINENCE VERDICT]: Batching {'CAPTURES' if has_relationships else 'MISSES'} cross-chunk relationships"
+    )
     print()
 
 
@@ -148,9 +133,9 @@ if __name__ == "__main__":
     test_batching_pertinence_reference_resolver()
     test_batching_pertinence_propositions()
 
-    print("="*70)
+    print("=" * 70)
     print("PERTINENCE SUMMARY")
-    print("="*70)
+    print("=" * 70)
     print("✓ Reference Resolver: Batching IS pertinent")
     print("  - Ambiguous pronouns resolved better with full context")
     print("  - Entity tracking improved across chunks")
@@ -160,4 +145,4 @@ if __name__ == "__main__":
     print("  - Propositional logic consistent across boundaries")
     print()
     print("CONCLUSION: Batching porte sur le BON SUJET for these components.")
-    print("="*70)
+    print("=" * 70)

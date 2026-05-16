@@ -367,9 +367,9 @@ def build_tree(
 
     completed_leaf = 0
     leaf_workers = min(8, len(leaf_clusters))
-    
+
     llm.rate_limiter.wait_for_batch(leaf_workers)
-    
+
     with ThreadPoolExecutor(max_workers=leaf_workers) as executor:
         futures_to_idx = {
             executor.submit(_summarize_leaf_cluster, cluster_ids): idx for idx, cluster_ids in enumerate(leaf_clusters)
@@ -414,9 +414,9 @@ def build_tree(
 
         completed_level = 0
         level_workers = min(8, len(summary_clusters))
-        
+
         llm.rate_limiter.wait_for_batch(level_workers)
-        
+
         with ThreadPoolExecutor(max_workers=level_workers) as executor:
             futures_to_idx = {
                 executor.submit(_summarize_summary_cluster, cluster_ids): idx

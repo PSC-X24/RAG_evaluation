@@ -15,13 +15,21 @@ logger = logging.getLogger(__name__)
 class RagDatasetQuestion(RagQuestion):
     """A single question from a dataset."""
 
-    member_of_dataset: str  # which dataset this questions is from
-    id: str  # unique id given to the question
-    context: str  # context that was used to generate the question
-    question: str  # question generated from context
-    answer: str  # expected answer to the question based on the context
-    relevant_chunks: list[str]  # list of the relevant chunks expected to be retrieved for that question.
-    validation_scores: ValidationScores
+    member_of_dataset: str
+    id: str = ""
+    context: str = ""
+    question: str
+    answer: str
+    relevant_chunks: list[str] = []
+    validation_scores: ValidationScores | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_id(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "question_id" in data and "id" not in data:
+            data = dict(data)
+            data["id"] = data["question_id"]
+        return data
 
     def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
@@ -32,20 +40,21 @@ class RagDatasetQuestion(RagQuestion):
             "question": self.question,
             "answer": self.answer,
             "relevant_chunks": self.relevant_chunks,
-            "validation_scores": self.validation_scores.to_json(),
+            "validation_scores": self.validation_scores.to_json() if self.validation_scores else None,
         }
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> RagDatasetQuestion:
         """Create from JSON-serializable dictionary."""
+        vs_data = data.get("validation_scores")
         return cls(
             member_of_dataset=data["member_of_dataset"],
-            id=data["id"],
-            context=data["context"],
+            id=data.get("id", data.get("question_id", "")),
+            context=data.get("context", ""),
             question=data["question"],
             answer=data["answer"],
-            relevant_chunks=data["relevant_chunks"],
-            validation_scores=ValidationScores.from_json(data["validation_scores"]),
+            relevant_chunks=data.get("relevant_chunks", []),
+            validation_scores=ValidationScores.from_json(vs_data) if vs_data else None,
         )
 
 
@@ -62,33 +71,21 @@ class RagDatasetAnswer(RagAnswer):
 
     @model_validator(mode="after")
     def _validate_alignment(self) -> RagDatasetAnswer:
-        """Validate 1:1 alignment between retrieved_chunks and retrieved_chunks_content.
-
-        This ensures that when both fields are populated, they have the same length.
-        This is critical for LLM-as-Judge evaluation which relies on chunk content.
-
-        - If both fields are populated and have different lengths, raise an error.
-        - If retrieved_chunks_content is empty and retrieved_chunks has data, raise an error
-          (LLM-as-Judge cannot evaluate without chunk content).
-        - If both are empty, pass validation silently (allowed for stub evaluation).
-        """
+        """Validate 1:1 alignment between retrieved_chunks and retrieved_chunks_content."""
         num_chunks = len(self.retrieved_chunks)
         num_content = len(self.retrieved_chunks_content)
 
-        # Case 1: Both populated - must be 1:1 aligned
+        if num_chunks > 0 and num_content == 0:
+            raise ValueError(
+                f"retrieved_chunks_content is empty but retrieved_chunks has {num_chunks} entries. "
+                f"Content must be captured alongside labels. Question ID: {self.question_id}"
+            )
+
         if num_chunks > 0 and num_content > 0 and num_chunks != num_content:
             raise ValueError(
                 f"Alignment mismatch: retrieved_chunks ({num_chunks}) != "
                 f"retrieved_chunks_content ({num_content}). "
                 f"Question ID: {self.question_id}"
-            )
-
-        # Case 2: Only chunks populated - ERROR (data loss)
-        if num_chunks > 0 and num_content == 0:
-            raise ValueError(
-                f"Question {self.question_id}: retrieved_chunks_content is empty but "
-                f"retrieved_chunks has {num_chunks} items. LLM-as-Judge evaluation requires "
-                f"chunk content. Ensure retrieved_chunks_content is populated alongside retrieved_chunks."
             )
 
         return self
@@ -117,7 +114,9 @@ class RagDatasetAnswer(RagAnswer):
             question_id=data["question_id"],
             answer=data["answer"],
             retrieved_chunks=data["retrieved_chunks"],
-            retrieved_chunks_content=data.get("retrieved_chunks_content", []),  # Handle old format (backward compatible)
+            retrieved_chunks_content=data.get(
+                "retrieved_chunks_content", []
+            ),  # Handle old format (backward compatible)
             relevant_chunks=data.get("relevant_chunks", []),
             k=data.get("k", None),  # Default to None if k not present
             scores=scores,
@@ -127,9 +126,17 @@ class RagDatasetAnswer(RagAnswer):
 class RagDatasetAnswers(BaseModel):
     """RAG pipeline answers to the questions of a given dataset."""
 
-    dataset_name: str  # Name of the dataset the answers are from
-    timestamp: str  # When was the answer created
-    answers: dict[str, RagDatasetAnswer]  # Mapping from question id to the answer
+    dataset_name: str = ""
+    timestamp: str = ""
+    answers: dict[str, RagDatasetAnswer]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_dataset_name(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "member_of_dataset" in data and "dataset_name" not in data:
+            data = dict(data)
+            data["dataset_name"] = data["member_of_dataset"]
+        return data
 
     def to_json(self) -> dict[str, object]:
         """Convert to JSON-serializable dictionary."""
@@ -143,8 +150,8 @@ class RagDatasetAnswers(BaseModel):
     def from_json(cls, data: dict[str, Any]) -> RagDatasetAnswers:
         """Create from JSON-serializable dictionary."""
         return cls(
-            dataset_name=data["dataset_name"],
-            timestamp=data["timestamp"],
+            dataset_name=data.get("dataset_name", data.get("member_of_dataset", "")),
+            timestamp=data.get("timestamp", ""),
             answers={qid: RagDatasetAnswer.from_json(answer_data) for qid, answer_data in data["answers"].items()},
         )
 

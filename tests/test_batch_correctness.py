@@ -19,7 +19,7 @@ def test_reference_resolver_batch_order_and_completeness():
     - No chunks dropped or duplicated
     - Batching actually combines chunks (1 LLM call per 5 chunks)
     """
-    resolver = ReferenceResolver()
+    resolver = ReferenceResolver(use_llm=True)
 
     # Create 12 UNIQUE chunks with distinctive content to track them
     texts = [f"Alice said {i} is a unique identifier for chunk number {i}." for i in range(12)]
@@ -27,26 +27,21 @@ def test_reference_resolver_batch_order_and_completeness():
     # Mock the LLM to return predictable results EXACTLY as the parser expects
     with patch.object(resolver, "_call_llm_with_prompt") as mock_llm:
         # Batch 1: chunks 0-4 (5 chunks)
-        batch1_response = "".join([
-            f"{i+1}. Alice said {i} is a unique identifier for chunk number {i}.\n"
-            for i in range(5)
-        ])
+        batch1_response = "".join(
+            [f"{i + 1}. Alice said {i} is a unique identifier for chunk number {i}.\n" for i in range(5)]
+        )
         # Batch 2: chunks 5-9 (5 chunks)
-        batch2_response = "".join([
-            f"{i-4}. Alice said {i} is a unique identifier for chunk number {i}.\n"
-            for i in range(5, 10)
-        ])
+        batch2_response = "".join(
+            [f"{i - 4}. Alice said {i} is a unique identifier for chunk number {i}.\n" for i in range(5, 10)]
+        )
         # Batch 3: chunks 10-11 (2 chunks)
-        batch3_response = "".join([
-            f"{i-9}. Alice said {i} is a unique identifier for chunk number {i}.\n"
-            for i in range(10, 12)
-        ])
+        batch3_response = "".join(
+            [f"{i - 9}. Alice said {i} is a unique identifier for chunk number {i}.\n" for i in range(10, 12)]
+        )
 
         mock_llm.side_effect = [batch1_response, batch2_response, batch3_response]
 
-        results = resolver.resolve_references_batch(
-            texts, batch_size=5, use_parallel=False
-        )
+        results = resolver.resolve_references_batch(texts, batch_size=5, use_parallel=False)
 
     # CRITICAL CHECK 1: All 12 chunks present
     print("\n[TEST] Reference Resolver Batch Completeness and Order")
@@ -97,32 +92,36 @@ def test_proposition_extractor_batch_order_and_completeness():
     with patch.object(extractor, "_call_llm_with_prompt") as mock_llm:
         # Build mock responses that follow the parser's expected format
         # Each batch returns multiple propositions for each chunk
-        batch1_response = "".join([
-            f"[Chunk {j+1}]\n"
-            f"Proposition {i}.{j}.1: Point {i} states important fact about item {i}.\n"
-            f"Proposition {i}.{j}.2: Reference exists in point {i}.\n\n"
-            for j, i in enumerate(range(5))
-        ])
+        batch1_response = "".join(
+            [
+                f"[Chunk {j + 1}]\n"
+                f"Proposition {i}.{j}.1: Point {i} states important fact about item {i}.\n"
+                f"Proposition {i}.{j}.2: Reference exists in point {i}.\n\n"
+                for j, i in enumerate(range(5))
+            ]
+        )
 
-        batch2_response = "".join([
-            f"[Chunk {j+1}]\n"
-            f"Proposition {i}.{j}.1: Point {i} states important fact about item {i}.\n"
-            f"Proposition {i}.{j}.2: Reference exists in point {i}.\n\n"
-            for j, i in enumerate(range(5, 10), start=0)
-        ])
+        batch2_response = "".join(
+            [
+                f"[Chunk {j + 1}]\n"
+                f"Proposition {i}.{j}.1: Point {i} states important fact about item {i}.\n"
+                f"Proposition {i}.{j}.2: Reference exists in point {i}.\n\n"
+                for j, i in enumerate(range(5, 10), start=0)
+            ]
+        )
 
-        batch3_response = "".join([
-            f"[Chunk {j+1}]\n"
-            f"Proposition {i}.{j}.1: Point {i} states important fact about item {i}.\n"
-            f"Proposition {i}.{j}.2: Reference exists in point {i}.\n\n"
-            for j, i in enumerate(range(10, 12), start=0)
-        ])
+        batch3_response = "".join(
+            [
+                f"[Chunk {j + 1}]\n"
+                f"Proposition {i}.{j}.1: Point {i} states important fact about item {i}.\n"
+                f"Proposition {i}.{j}.2: Reference exists in point {i}.\n\n"
+                for j, i in enumerate(range(10, 12), start=0)
+            ]
+        )
 
         mock_llm.side_effect = [batch1_response, batch2_response, batch3_response]
 
-        results = extractor.chunks_to_propositions_batch(
-            chunks, batch_size=5, use_parallel=False
-        )
+        results = extractor.chunks_to_propositions_batch(chunks, batch_size=5, use_parallel=False)
 
     # CRITICAL CHECK 1: All 12 chunks have propositions
     print("\n[TEST] Proposition Extractor Batch Completeness and Order")
@@ -149,8 +148,7 @@ def test_proposition_extractor_batch_order_and_completeness():
 
         # Propositions should reference the correct chunk number
         has_correct_ref = any(
-            f"Point {i}" in (prop.content if hasattr(prop, "content") else str(prop))
-            for prop in prop_list
+            f"Point {i}" in (prop.content if hasattr(prop, "content") else str(prop)) for prop in prop_list
         )
         assert has_correct_ref, (
             f"Chunk {i} propositions don't reference 'Point {i}'! "
@@ -168,14 +166,11 @@ def test_batching_pertinence():
     """
     print("\n[TEST] Batching Pertinence (chunks combined, not separate)")
 
-    resolver = ReferenceResolver()
+    resolver = ReferenceResolver(use_llm=True)
     texts = ["Chunk A", "Chunk B", "Chunk C", "Chunk D", "Chunk E"]
 
-    with patch.object(resolver, '_call_llm_with_prompt') as mock_llm:
-        mock_llm.return_value = (
-            "1. Resolved A\n2. Resolved B\n3. Resolved C\n"
-            "4. Resolved D\n5. Resolved E\n"
-        )
+    with patch.object(resolver, "_call_llm_with_prompt") as mock_llm:
+        mock_llm.return_value = "1. Resolved A\n2. Resolved B\n3. Resolved C\n4. Resolved D\n5. Resolved E\n"
 
         resolver.resolve_references_batch(texts, batch_size=5, use_parallel=False)
 
@@ -185,9 +180,8 @@ def test_batching_pertinence():
 
     # Verify: The prompt contains all chunks combined
     call_args = mock_llm.call_args[0][0]  # Get messages list
-    combined_prompt = call_args[0]['content']
-    assert all(f"Chunk {c}" in combined_prompt for c in "ABCDE"), \
-        "Not all chunks in combined prompt!"
+    combined_prompt = call_args[0]["content"]
+    assert all(f"Chunk {c}" in combined_prompt for c in "ABCDE"), "Not all chunks in combined prompt!"
     print("  [OK] Chunks combined in single prompt (better context)")
     print("  [OK] Batching verification: PASSED\n")
 
@@ -197,9 +191,9 @@ if __name__ == "__main__":
     test_reference_resolver_batch_order_and_completeness()
     test_proposition_extractor_batch_order_and_completeness()
 
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("ALL CRITICAL TESTS PASSED [OK]")
-    print("="*60)
+    print("=" * 60)
     print("\nWhat was tested:")
     print("1. Batching PERTINENCE: Chunks are combined (not separate)")
     print("2. Batch COMPLETENESS: Do all chunks get processed?")

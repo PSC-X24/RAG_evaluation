@@ -10,7 +10,7 @@ from unittest.mock import patch
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.components.inference import LocalGemma, get_llm_client
+from src.components.inference import LocalGemma, get_llm_client  # noqa: E402
 
 
 def test_local_gemma_client_returns_generated_content() -> None:

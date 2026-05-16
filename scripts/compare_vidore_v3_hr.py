@@ -79,11 +79,7 @@ def _judge_model_id(rag: Any) -> str:
         model = getattr(inference, "model", None)
         if model:
             return str(model)
-    return (
-        os.environ.get("LOCAL_LLM_MODEL")
-        or os.environ.get("LLM_MODEL")
-        or "mistral-medium"
-    )
+    return os.environ.get("LOCAL_LLM_MODEL") or os.environ.get("LLM_MODEL") or "mistral-medium"
 
 
 def _llm_client(rag: Any) -> Any:
@@ -406,15 +402,11 @@ def main() -> None:
 
     dense_rag = DenseRAG(top_k=top_k)
     dense_rag.initialize_from_dataset(dataset)
-    dense_rows = _evaluate_pipeline(
-        dense_rag, dataset, all_questions, top_k, progress_desc="DenseRAG: eval"
-    )
+    dense_rows = _evaluate_pipeline(dense_rag, dataset, all_questions, top_k, progress_desc="DenseRAG: eval")
 
     e2_rag = _build_e2graph_rag()
     e2_rag.initialize_from_dataset(dataset)
-    e2_rows = _evaluate_pipeline(
-        e2_rag, dataset, all_questions, top_k, progress_desc="E2GraphRAG: eval"
-    )
+    e2_rows = _evaluate_pipeline(e2_rag, dataset, all_questions, top_k, progress_desc="E2GraphRAG: eval")
 
     console.print()
     _render_per_question_table(console, dense_rows[:show_first_n], e2_rows[:show_first_n])

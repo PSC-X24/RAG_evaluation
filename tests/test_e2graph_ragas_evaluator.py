@@ -216,9 +216,7 @@ class TestE2GraphRagsEvaluator:
         llm.chat.complete.side_effect = RuntimeError("503 Service Unavailable")
         evaluator = E2GraphRagsEvaluator(llm, batch_size=1)
 
-        result = evaluator.evaluate_answer(
-            query="Q?", answer="A", context=[TextChunk(content="C.")]
-        )
+        result = evaluator.evaluate_answer(query="Q?", answer="A", context=[TextChunk(content="C.")])
 
         assert math.isnan(result["context_relevance"])
 
@@ -230,9 +228,7 @@ class TestE2GraphRagsEvaluator:
         llm.chat.complete.side_effect = RuntimeError("503 Service Unavailable")
         evaluator = E2GraphRagsEvaluator(llm, batch_size=1)
 
-        result = evaluator.evaluate_answer(
-            query="Q?", answer="A", context=[TextChunk(content="C.")]
-        )
+        result = evaluator.evaluate_answer(query="Q?", answer="A", context=[TextChunk(content="C.")])
 
         assert math.isnan(result["faithfulness"])
 
@@ -325,6 +321,7 @@ def test_notebook_condition_none_answers() -> None:
     results = asyncio.run(_in_running_loop())
 
     import math
+
     assert len(results) == 2
     assert math.isnan(results[0]["context_relevance"])
     assert results[1]["context_relevance"] == 1.0

@@ -48,6 +48,7 @@ def _get_coordinator():
     global _coordinator
     if _coordinator is None:
         from src.utils.inference.rate_limit_coordinator import get_global_coordinator
+
         _coordinator = get_global_coordinator()
         _coordinator.register_evaluator(_evaluator_id, rate_limiter=_rate_limiter)
     return _coordinator
@@ -229,8 +230,7 @@ _NEUTRAL_FAITHFULNESS_SCORE = 3.0  # Likert scale neutral value (1-5 range)
 
 # System prompt templates
 CONTEXT_RELEVANCE_SYSTEM = (
-    "Expert information retrieval evaluator. Evaluate based on relevance only. "
-    "Respond with only the word YES or NO."
+    "Expert information retrieval evaluator. Evaluate based on relevance only. Respond with only the word YES or NO."
 )
 FAITHFULNESS_SYSTEM = (
     "Expert evaluator. Assess whether the answer is supported by context. "

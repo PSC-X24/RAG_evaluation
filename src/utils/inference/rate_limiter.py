@@ -52,7 +52,8 @@ class RateLimiter:
         with self.lock:
             current_time = time.time()
             time_since_last = current_time - self.last_batch_completion_time
-            min_interval = (1.0 / self.max_calls_per_second) * batch_size
+            # batch_size calls each consume 1/max_calls_per_second of the rate budget.
+            min_interval = batch_size / self.max_calls_per_second
             if time_since_last < min_interval:
                 sleep_time = min_interval - time_since_last
                 # Reserve the slot: set timestamp = now + sleep_time BEFORE releasing lock.

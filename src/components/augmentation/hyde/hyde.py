@@ -5,25 +5,12 @@ from __future__ import annotations
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_mistralai import ChatMistralAI
 
 from src.core.architecture.query_augmenter import QueryAugmenter
+from src.utils.inference import RateLimiter
 
 _logger = logging.getLogger(__name__)
-
-_HYDE_PROMPT = ChatPromptTemplate.from_messages([
-    (
-        "human",
-        "Write a passage from a document (1024 characters) that would perfectly answer this question. "
-        "Keep it brief, factual, and natural - like a real document excerpt. "
-        "Do not mention sources, citations, or that this is generated. "
-        "Focus on the key information that would help answer the question.\n\n"
-        "Question: {question}\n\nDocument passage:",
-    )
-])
 
 
 class HyDE(QueryAugmenter):
@@ -37,29 +24,43 @@ class HyDE(QueryAugmenter):
         max_calls_per_second: float = 0.5,
         num_hypothetical_docs: int = 1,
     ):
+        _ = api_key
+        self._chain = ChatMistralAI(model=model, max_retries=max_retries)
         self.model = model
+        self.max_retries = max_retries
+        self.rate_limiter = RateLimiter(max_calls_per_second=max_calls_per_second)
         self.num_hypothetical_docs = num_hypothetical_docs
 
-        rate_limiter = InMemoryRateLimiter(
-            requests_per_second=max_calls_per_second,
-            check_every_n_seconds=0.1,
-            max_bucket_size=max(1.0, float(num_hypothetical_docs)),
+    @staticmethod
+    def _build_prompt(query: str) -> str:
+        return (
+            "Write a passage from a document (1024 characters) that would perfectly answer this question. "
+            "Keep it brief, factual, and natural - like a real document excerpt. "
+            "Do not mention sources, citations, or that this is generated. "
+            "Focus on the key information that would help answer the question.\n\n"
+            f"Question: {query}\n\nDocument passage:"
         )
-        llm = ChatMistralAI(model=model, max_retries=max_retries, rate_limiter=rate_limiter)
-        self._chain = _HYDE_PROMPT | llm | StrOutputParser()
 
     def _generate_hypothetical_document(self, query: str) -> str:
         try:
-            return self._chain.invoke({"question": query}).strip()
-        except Exception as e:
-            _logger.warning("HyDE generation error: %s", e)
+            prompt = self._build_prompt(query)
+            result = self._chain.invoke(prompt)
+            text = result.content if hasattr(result, "content") else str(result)
+            return text.strip() if text else ""
+        except Exception as exc:
+            _logger.warning("HyDE generation error: %s", exc)
             return ""
 
     def augment(self, query: str) -> list[str]:
         """Return [original_query, hyp_doc_1, ..., hyp_doc_n]."""
-        with ThreadPoolExecutor(max_workers=self.num_hypothetical_docs) as pool:
-            futures = [pool.submit(self._generate_hypothetical_document, query) for _ in range(self.num_hypothetical_docs)]
-            docs = [f.result() for f in futures]
+        if self.num_hypothetical_docs <= 1:
+            docs = [self._generate_hypothetical_document(query)]
+        else:
+            with ThreadPoolExecutor(max_workers=self.num_hypothetical_docs) as pool:
+                futures = [
+                    pool.submit(self._generate_hypothetical_document, query) for _ in range(self.num_hypothetical_docs)
+                ]
+                docs = [f.result() for f in futures]
         return [query] + [doc for doc in docs if doc]
 
 

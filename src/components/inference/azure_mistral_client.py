@@ -43,7 +43,7 @@ class _ChatNamespace:
             status_forcelist=[500, 502, 503, 504],
         )
         adapter = HTTPAdapter(max_retries=retry_strategy, pool_connections=20, pool_maxsize=20)
-        self._session.mount('https://', adapter)
+        self._session.mount("https://", adapter)
 
     def complete(self, *, model: str, messages: list[dict], **kwargs):
         _ = model

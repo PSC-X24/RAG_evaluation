@@ -21,7 +21,9 @@ from src.components.inference import LocalGemma, MistralAzure  # noqa: E402
 from src.components.inference.azure_mistral_client import _ChatNamespace  # noqa: E402
 from src.components.inference.embedding_namespace import _EmbeddingsNamespace  # noqa: E402
 from src.components.inference.llm_client import LLMPipelineWrapper, get_default_llm, get_llm_client  # noqa: E402
-from src.core.models.inference import ChatResponse as _ChatResponse, Choice as _Choice, Message as _Message  # noqa: E402
+from src.core.models.inference import ChatResponse as _ChatResponse  # noqa: E402
+from src.core.models.inference import Choice as _Choice  # noqa: E402
+from src.core.models.inference import Message as _Message  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # _ChatResponse — dataclass shape tests
@@ -300,8 +302,9 @@ class TestConsumerCompatibility:
 
     def test_get_default_llm_factory(self):
         mc = self._mock_client()
-        with patch("src.components.inference.llm_client.get_llm_client", return_value=mc), patch.dict(
-            os.environ, {"LOCAL_LLM_MODEL": "google/gemma-3-4b-it"}, clear=False
+        with (
+            patch("src.components.inference.llm_client.get_llm_client", return_value=mc),
+            patch.dict(os.environ, {"LOCAL_LLM_MODEL": "google/gemma-3-4b-it"}, clear=False),
         ):
             wrapper = get_default_llm()
         assert wrapper.client is mc
@@ -315,7 +318,7 @@ class TestConsumerCompatibility:
         ):
             from src.components.augmentation.reference_resolver import ReferenceResolver
 
-            resolver = ReferenceResolver(api_key="ignored-key", model="mistral-small-latest")
+            resolver = ReferenceResolver(api_key="ignored-key", model="mistral-small-latest", use_llm=True)
         assert resolver.client is mc
         assert resolver.model == "mistral-small-latest"
 
@@ -327,7 +330,7 @@ class TestConsumerCompatibility:
         ):
             from src.components.augmentation.reference_resolver import ReferenceResolver
 
-            resolver = ReferenceResolver()
+            resolver = ReferenceResolver(use_llm=True)
         assert resolver.client is mc
 
     def test_proposition_extractor_accepts_api_key(self):
@@ -353,27 +356,27 @@ class TestConsumerCompatibility:
         assert ext.client is mc
 
     def test_hyde_accepts_api_key(self):
-        mc = self._mock_client()
+        mc = MagicMock()
         with patch(
-            "src.components.augmentation.hyde.hyde.get_llm_client",
+            "src.components.augmentation.hyde.hyde.ChatMistralAI",
             return_value=mc,
         ):
             from src.components.augmentation.hyde import HyDE
 
             h = HyDE(api_key="ignored", model="mistral-small-latest", num_hypothetical_docs=2)
-        assert h.client is mc
+        assert h._chain is mc
         assert h.num_hypothetical_docs == 2
 
     def test_hyde_no_api_key(self):
-        mc = self._mock_client()
+        mc = MagicMock()
         with patch(
-            "src.components.augmentation.hyde.hyde.get_llm_client",
+            "src.components.augmentation.hyde.hyde.ChatMistralAI",
             return_value=mc,
         ):
             from src.components.augmentation.hyde import HyDE
 
             h = HyDE()
-        assert h.client is mc
+        assert h._chain is mc
 
 
 # ---------------------------------------------------------------------------
@@ -416,6 +419,8 @@ class TestFallbackEndToEnd:
 # ---------------------------------------------------------------------------
 
 _has_azure = bool(os.getenv("AZURE_MISTRALAI_API_ENDPOINT") and os.getenv("AZURE_MISTRALAI_API_KEY"))
+
+
 @pytest.mark.skipif(not _has_azure, reason="Azure Mistral credentials not set")
 def test_integration_azure_chat():
     """Real Azure chat completion (no fallback)."""

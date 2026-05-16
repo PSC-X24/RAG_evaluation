@@ -47,11 +47,7 @@ def _judge_model_id(rag: Any) -> str:
         model = getattr(inference, "model", None)
         if model:
             return str(model)
-    return (
-        os.environ.get("LOCAL_LLM_MODEL")
-        or os.environ.get("LLM_MODEL")
-        or "mistral-medium"
-    )
+    return os.environ.get("LOCAL_LLM_MODEL") or os.environ.get("LLM_MODEL") or "mistral-medium"
 
 
 def _llm_client(rag: Any) -> Any:
@@ -199,9 +195,7 @@ def run_paul_graham_debug(
         retrieved_chunks = rag.retrieved_chunks_for_prompt(question.question, top_k=top_k)
         generated = rag.inference.infer_from_chunks(question.question, retrieved_chunks)
 
-        expected_labels = (
-            ", ".join(question.relevant_chunks) if question.relevant_chunks else "(none)"
-        )
+        expected_labels = ", ".join(question.relevant_chunks) if question.relevant_chunks else "(none)"
         console.print(
             Panel.fit(
                 f"[bold]Question {i}/{len(questions)}[/bold]\n\n"
@@ -224,9 +218,7 @@ def run_paul_graham_debug(
 
         console.print(chunk_table)
 
-        ds_answer = build_dataset_answer(
-            question, dataset, retrieved_chunks, generated, top_k
-        )
+        ds_answer = build_dataset_answer(question, dataset, retrieved_chunks, generated, top_k)
         evaluator.evaluate(ds_answer)
 
         judge_support = binary_score(
@@ -246,9 +238,7 @@ def run_paul_graham_debug(
             model=judge_model,
         )
 
-        metrics_table.add_row(
-            *_format_scores_row(question, i, ds_answer, judge_support, judge_answer_ok)
-        )
+        metrics_table.add_row(*_format_scores_row(question, i, ds_answer, judge_support, judge_answer_ok))
 
     console.print()
     console.print(

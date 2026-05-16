@@ -170,16 +170,16 @@ class Retriever:
         self.nlp = nlp
         assert use_hyde is False, "HyDE augmentation is not compatible with the legacy retriever."
         retrieval_start = retrieval_start.lower()
-        assert (
-            retrieval_start == "local"
-        ), "Invalid retrieval_start for legacy retriever; expected 'local', got '{retrieval_start}'"
+        assert retrieval_start == "local", (
+            "Invalid retrieval_start for legacy retriever; expected 'local', got '{retrieval_start}'"
+        )
         self.retrieval_start = retrieval_start
-        assert (
-            use_bm25_support_path_retrieval is False
-        ), "BM25 support path retrieval is not compatible with the legacy retriever."
-        assert (
-            use_reworked_occurrence_scoring is False
-        ), "Reworked occurrence scoring is not compatible with the legacy retriever."
+        assert use_bm25_support_path_retrieval is False, (
+            "BM25 support path retrieval is not compatible with the legacy retriever."
+        )
+        assert use_reworked_occurrence_scoring is False, (
+            "Reworked occurrence scoring is not compatible with the legacy retriever."
+        )
         self.cache_folder = cache_folder
         self.use_cache = use_cache
         # set up the parameters.
@@ -552,9 +552,9 @@ class Retriever:
         debug = False  # on est en prod
         top_k = kwargs.get("max_chunk_setting", 25)
         retrieval_start = kwargs.get("retrieval_start", self.retrieval_start).lower()
-        assert (
-            retrieval_start == "local"
-        ), f"Invalid retrieval_start for legacy retriever; expected 'local', got '{retrieval_start}'"
+        assert retrieval_start == "local", (
+            f"Invalid retrieval_start for legacy retriever; expected 'local', got '{retrieval_start}'"
+        )
         # step 1: extract the Entities from the query.
         # reuse the naive_extract_graph function, which is used in the graph building process.
         entities = self.nlp.naive_extract_graph(query.split("\n")[0])

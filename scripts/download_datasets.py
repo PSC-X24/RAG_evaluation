@@ -14,7 +14,7 @@ print(str(project_root))
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from src.datasets import (
+from src.datasets import (  # noqa: E402
     FinanceQA,
     InsuranceQA,
     LaFontaineQA,

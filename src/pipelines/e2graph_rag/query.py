@@ -182,9 +182,9 @@ class Retriever:
         self.use_bm25_support = use_bm25_support_path_retrieval
         self.use_reworked_occurrence_scoring = use_reworked_occurrence_scoring
         self.reworked_occurrence_summary_epsilon = kwargs.get("reworked_occurrence_summary_epsilon", 0.2)
-        assert (
-            self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1
-        ), "reworked_occurrence_summary_epsilon must be in [0, 1]"
+        assert self.reworked_occurrence_summary_epsilon >= 0 and self.reworked_occurrence_summary_epsilon <= 1, (
+            "reworked_occurrence_summary_epsilon must be in [0, 1]"
+        )
         self._leaf_ids = {
             key for key in self.appearance_count.keys() if isinstance(key, str) and key.startswith("leaf_")
         }
@@ -201,6 +201,7 @@ class Retriever:
         self._hyde = None
         if use_hyde:
             from src.components.augmentation.hyde import HyDE
+
             self._hyde = HyDE()
         self._bm25_stats = self._compute_bm25_stats() if self.use_bm25_support else {"scale": 1.0}
         self.faiss_index = self._build_faiss_index()
@@ -741,7 +742,9 @@ class Retriever:
         # Worry not; this is ran max 1x per query
         if self._hyde is not None:
             queries = self._hyde.augment(query)
-            hypothetical_docs = [candidate for candidate in queries[1:] if isinstance(candidate, str) and candidate.strip()]
+            hypothetical_docs = [
+                candidate for candidate in queries[1:] if isinstance(candidate, str) and candidate.strip()
+            ]
             if hypothetical_docs:
                 queries_embed = self.embedder.encode(hypothetical_docs, batch_size=32, input_type="search_document")
                 query_embed = np.mean(queries_embed, axis=0).reshape(1, -1)
@@ -892,9 +895,9 @@ class Retriever:
         # Occurrence-based ranking: score candidates by total query-entity counts.
         assert len(candidate_chunk_ids) >= top_k, "The number of candidate chunks should be larger than top_k."
         # no duplicates
-        assert len(candidate_chunk_ids) == len(
-            set(candidate_chunk_ids)
-        ), "There should be no duplicate chunk ids in candidate_chunk_ids."
+        assert len(candidate_chunk_ids) == len(set(candidate_chunk_ids)), (
+            "There should be no duplicate chunk ids in candidate_chunk_ids."
+        )
         filtered_res = {}
         filtered_chunk_ids = []
         chunk_count = []
@@ -960,9 +963,9 @@ class Retriever:
         included_ids = set()
         for chunk_ids in filtered_res.values():
             included_ids.update(chunk_ids)
-        assert set(filtered_chunk_ids).issubset(
-            included_ids
-        ), "filtered_res is missing some ids from filtered_chunk_ids."
+        assert set(filtered_chunk_ids).issubset(included_ids), (
+            "filtered_res is missing some ids from filtered_chunk_ids."
+        )
 
         # Merge entity keys when the same chunk appears under multiple keys.
         filtered_res = self.merge_keys(filtered_res)

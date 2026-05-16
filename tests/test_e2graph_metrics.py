@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from unittest.mock import MagicMock
 
 import pytest
@@ -54,7 +55,7 @@ class TestContextRelevanceScore:
         assert result == 0.0
 
     def test_ambiguous_response_returns_zero(self) -> None:
-        """Ambiguous response should default to 0.0."""
+        """Ambiguous response should return NaN."""
         llm = _mock_llm("MAYBE_RELEVANT")
         chunks = [TextChunk(content="Some text.")]
         result = context_relevance_score(
@@ -64,10 +65,10 @@ class TestContextRelevanceScore:
             use_llm=True,
             model="mistral-medium",
         )
-        assert result == 0.0
+        assert math.isnan(result)
 
     def test_none_response_returns_zero(self) -> None:
-        """None response should return 0.0."""
+        """None response should return NaN."""
         llm = _mock_llm(None)
         chunks = [TextChunk(content="Text")]
         result = context_relevance_score(
@@ -77,24 +78,20 @@ class TestContextRelevanceScore:
             use_llm=True,
             model="mistral-medium",
         )
-        assert result == 0.0
+        assert math.isnan(result)
 
     def test_stub_without_llm_warns_and_returns_one(self) -> None:
         """Without use_llm=True, should warn and return 1.0."""
         chunks = [TextChunk(content="Text")]
         with pytest.warns(UserWarning, match="stub"):
-            result = context_relevance_score(
-                "Q?", chunks, None, use_llm=False
-            )
+            result = context_relevance_score("Q?", chunks, None, use_llm=False)
             assert result == 1.0
 
     def test_requires_llm_when_use_llm_true(self) -> None:
         """Should raise ValueError if llm is None when use_llm=True."""
         chunks = [TextChunk(content="Text")]
         with pytest.raises(ValueError, match="llm is required"):
-            context_relevance_score(
-                "Q?", chunks, None, use_llm=True
-            )
+            context_relevance_score("Q?", chunks, None, use_llm=True)
 
 
 class TestFaithfulnessScore:
@@ -143,7 +140,7 @@ class TestFaithfulnessScore:
         assert result == 3.0
 
     def test_empty_context_returns_zero(self) -> None:
-        """Empty context should return 0.0."""
+        """Empty context should return NaN."""
         llm = _mock_llm("No context provided.")
         result = faithfulness_score(
             "Q?",
@@ -153,10 +150,10 @@ class TestFaithfulnessScore:
             use_llm=True,
             model="mistral-medium",
         )
-        assert result == 0.0
+        assert math.isnan(result)
 
     def test_none_response_returns_zero(self) -> None:
-        """None response should return 0.0."""
+        """None response should return NaN."""
         llm = _mock_llm(None)
         chunks = [TextChunk(content="Text")]
         result = faithfulness_score(
@@ -167,24 +164,20 @@ class TestFaithfulnessScore:
             use_llm=True,
             model="mistral-medium",
         )
-        assert result == 0.0
+        assert math.isnan(result)
 
     def test_stub_without_llm_warns_and_returns_three(self) -> None:
         """Without use_llm=True, should warn and return 3.0."""
         chunks = [TextChunk(content="Text")]
         with pytest.warns(UserWarning, match="stub"):
-            result = faithfulness_score(
-                "Q?", "A", chunks, None, use_llm=False
-            )
+            result = faithfulness_score("Q?", "A", chunks, None, use_llm=False)
             assert result == 3.0
 
     def test_requires_llm_when_use_llm_true(self) -> None:
         """Should raise ValueError if llm is None when use_llm=True."""
         chunks = [TextChunk(content="Text")]
         with pytest.raises(ValueError, match="llm is required"):
-            faithfulness_score(
-                "Q?", "A", chunks, None, use_llm=True
-            )
+            faithfulness_score("Q?", "A", chunks, None, use_llm=True)
 
 
 class TestAnswerCorrectnessScore:
@@ -218,7 +211,7 @@ class TestAnswerCorrectnessScore:
         assert result == 0.0
 
     def test_ambiguous_response_returns_zero(self) -> None:
-        """Ambiguous response should default to 0.0."""
+        """Ambiguous response should return NaN."""
         llm = _mock_llm("SOMEWHAT_CORRECT")
         result = answer_correctness_score(
             "Q?",
@@ -228,10 +221,10 @@ class TestAnswerCorrectnessScore:
             use_llm=True,
             model="mistral-medium",
         )
-        assert result == 0.0
+        assert math.isnan(result)
 
     def test_none_response_returns_zero(self) -> None:
-        """None response should return 0.0."""
+        """None response should return NaN."""
         llm = _mock_llm(None)
         result = answer_correctness_score(
             "Q?",
@@ -241,19 +234,15 @@ class TestAnswerCorrectnessScore:
             use_llm=True,
             model="mistral-medium",
         )
-        assert result == 0.0
+        assert math.isnan(result)
 
     def test_stub_without_llm_warns_and_returns_one(self) -> None:
         """Without use_llm=True, should warn and return 1.0."""
         with pytest.warns(UserWarning, match="stub"):
-            result = answer_correctness_score(
-                "Q?", "A", "B", None, use_llm=False
-            )
+            result = answer_correctness_score("Q?", "A", "B", None, use_llm=False)
             assert result == 1.0
 
     def test_requires_llm_when_use_llm_true(self) -> None:
         """Should raise ValueError if llm is None when use_llm=True."""
         with pytest.raises(ValueError, match="llm is required"):
-            answer_correctness_score(
-                "Q?", "A", "B", None, use_llm=True
-            )
+            answer_correctness_score("Q?", "A", "B", None, use_llm=True)

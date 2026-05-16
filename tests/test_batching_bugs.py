@@ -32,7 +32,9 @@ def test_binary_score_batch_index_tracking():
         # Find the user message that contains the query marker
         answer_text = "YES"  # safe default
         for msg in messages:
-            content = msg.content if hasattr(msg, "content") else (msg.get("content", "") if isinstance(msg, dict) else "")
+            content = (
+                msg.content if hasattr(msg, "content") else (msg.get("content", "") if isinstance(msg, dict) else "")
+            )
             for marker, ans in _query_to_answer.items():
                 if marker in content:
                     answer_text = ans
@@ -78,8 +80,8 @@ def test_per_chunk_hit_score_batch_order():
 
     # Map query marker → numbered YES/NO string (3 chunks each)
     _query_to_response = {
-        "Q1": "1: YES\n2: NO\n3: YES",   # 2/3
-        "Q2": "1: NO\n2: YES\n3: NO",    # 1/3
+        "Q1": "1: YES\n2: NO\n3: YES",  # 2/3
+        "Q2": "1: NO\n2: YES\n3: NO",  # 1/3
         "Q3": "1: YES\n2: YES\n3: YES",  # 3/3
     }
 
@@ -87,7 +89,9 @@ def test_per_chunk_hit_score_batch_order():
         messages = kwargs.get("messages", [])
         response_text = "1: YES\n2: YES\n3: YES"  # safe default
         for msg in messages:
-            content = msg.content if hasattr(msg, "content") else (msg.get("content", "") if isinstance(msg, dict) else "")
+            content = (
+                msg.content if hasattr(msg, "content") else (msg.get("content", "") if isinstance(msg, dict) else "")
+            )
             for marker, resp_text in _query_to_response.items():
                 if marker in content:
                     response_text = resp_text

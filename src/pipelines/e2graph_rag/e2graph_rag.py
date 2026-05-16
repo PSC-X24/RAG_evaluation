@@ -35,7 +35,9 @@ class E2GraphRAG(RAG):
         use_page_breaks: bool = True,
     ) -> None:
         proposition_extractor = None  # Outdated usage, handled inside documents loading / chunking now.
-        chunker = BaselineChunker(use_page_breaks=use_page_breaks) if not chunk_as_propositions_list else PropositionChunker()
+        chunker = (
+            BaselineChunker(use_page_breaks=use_page_breaks) if not chunk_as_propositions_list else PropositionChunker()
+        )
         indexer = E2GraphIndexerRetriever(
             cache_folder_name=cache_folder_name,
             summary_tree_clustering_strategy=summary_tree_clustering_strategy,

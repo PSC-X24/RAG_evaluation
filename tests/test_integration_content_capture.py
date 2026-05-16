@@ -2,7 +2,7 @@
 """Quick integration test to verify content capture works correctly."""
 
 from src.core.models.dataset import RagDatasetAnswer
-from src.core.models.scores import Scores
+
 
 def test_retrieved_chunks_content_field_exists():
     """Test that RagDatasetAnswer has the new content field."""
@@ -16,13 +16,15 @@ def test_retrieved_chunks_content_field_exists():
         k=2,
         scores=None,
     )
-    
+
     assert answer.retrieved_chunks_content == ["chunk 1 content", "chunk 2 content"]
     print("✓ Test 1: Field exists and stores content correctly")
 
 
 def test_backward_compatibility_old_json():
-    """Test that old JSON without content field still deserializes."""
+    """Old JSON with chunks but no content raises ValueError (data loss prevention)."""
+    import pytest
+
     old_json = {
         "member_of_dataset": "old_dataset",
         "question_id": "q1",
@@ -32,11 +34,10 @@ def test_backward_compatibility_old_json():
         "k": 2,
         "scores": None,
     }
-    
-    answer = RagDatasetAnswer.from_json(old_json)
-    assert answer.retrieved_chunks_content == []  # Should default to empty list
-    assert answer.retrieved_chunks == ["1.1", "1.2"]
-    print("✓ Test 2: Backward compatibility - old JSON deserializes with empty content")
+
+    with pytest.raises(ValueError, match="retrieved_chunks_content is empty"):
+        RagDatasetAnswer.from_json(old_json)
+    print("✓ Test 2: Old JSON with chunks but no content raises ValueError (data loss prevention)")
 
 
 def test_new_json_serialization():
@@ -51,7 +52,7 @@ def test_new_json_serialization():
         k=1,
         scores=None,
     )
-    
+
     json_data = answer.to_json()
     assert "retrieved_chunks_content" in json_data
     assert json_data["retrieved_chunks_content"] == ["chunk content"]
@@ -70,10 +71,10 @@ def test_roundtrip_json():
         k=2,
         scores=None,
     )
-    
+
     json_data = original.to_json()
     restored = RagDatasetAnswer.from_json(json_data)
-    
+
     assert restored.retrieved_chunks_content == ["content 1", "content 2"]
     assert restored.retrieved_chunks == ["1.1", "1.2"]
     print("✓ Test 4: JSON roundtrip preserves content correctly")
@@ -91,7 +92,7 @@ def test_1_to_1_alignment():
         k=3,
         scores=None,
     )
-    
+
     # Verify 1:1 alignment
     assert len(answer.retrieved_chunks) == len(answer.retrieved_chunks_content)
     assert len(answer.retrieved_chunks) == 3

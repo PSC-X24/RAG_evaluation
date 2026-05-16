@@ -8,25 +8,63 @@ context-independent.
 from __future__ import annotations
 
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from tqdm import tqdm
+
+from src.components.inference.llm_client import get_llm_client
+from src.utils.inference import RateLimiter
 
 _SEP = "\x00COREF_SEP\x00"
 
 # Subject/object pronouns that will be replaced with the canonical entity mention.
-_REPLACEABLE_PRONOUNS: frozenset[str] = frozenset({
-    "he", "she", "it", "they", "them", "him",
-    "i", "me", "we", "us",
-    "this", "that", "these", "those",
-    "who", "whom", "which",
-    "himself", "herself", "itself", "themselves", "myself", "yourself", "ourselves",
-})
+_REPLACEABLE_PRONOUNS: frozenset[str] = frozenset(
+    {
+        "he",
+        "she",
+        "it",
+        "they",
+        "them",
+        "him",
+        "i",
+        "me",
+        "we",
+        "us",
+        "this",
+        "that",
+        "these",
+        "those",
+        "who",
+        "whom",
+        "which",
+        "himself",
+        "herself",
+        "itself",
+        "themselves",
+        "myself",
+        "yourself",
+        "ourselves",
+    }
+)
 
 # Possessives are excluded from replacement to avoid grammar errors
 # ("Alice lost her keys" → "Alice lost Alice keys" is wrong).
-_POSSESSIVE_PRONOUNS: frozenset[str] = frozenset({
-    "his", "her", "its", "their", "our", "my", "mine", "your", "yours", "ours", "theirs",
-})
+_POSSESSIVE_PRONOUNS: frozenset[str] = frozenset(
+    {
+        "his",
+        "her",
+        "its",
+        "their",
+        "our",
+        "my",
+        "mine",
+        "your",
+        "yours",
+        "ours",
+        "theirs",
+    }
+)
 
 _REPLACEABLE_PRONOUN_PATTERN = re.compile(
     r"\b(" + "|".join(re.escape(p) for p in sorted(_REPLACEABLE_PRONOUNS, key=len, reverse=True)) + r")\b",
@@ -54,11 +92,22 @@ class ReferenceResolver:
 
     def __init__(
         self,
+        api_key: str | None = None,
+        model: str = "mistral-small-latest",
+        max_retries: int = 3,
+        max_calls_per_second: float = 0.5,
+        use_llm: bool = False,
         model_architecture: str = "FCoref",
         device: str = "cpu",
         max_tokens_in_batch: int = 10000,
         context_max_sentences: int = 5,
     ) -> None:
+        _ = api_key
+        self.client = get_llm_client() if use_llm else None
+        self.model = model
+        self.max_retries = max_retries
+        self.rate_limiter = RateLimiter(max_calls_per_second=max_calls_per_second)
+        self.use_llm = use_llm
         self._model_architecture = model_architecture
         self._device = device
         self.max_tokens_in_batch = max_tokens_in_batch
@@ -119,6 +168,161 @@ class ReferenceResolver:
 
         return result
 
+    def _build_prompt(self, text: str, context: str | None = None) -> str:
+        """Build prompt for resolving references in a single chunk."""
+        if context and context.strip():
+            context_text = self._trim_context(context)
+            context_block = f"Context:\n{context_text}\n\n"
+        else:
+            context_block = ""
+        return (
+            "Rewrite the text by replacing pronouns and implicit references with explicit entity names. "
+            "Keep the meaning identical. Output ONLY the rewritten text.\n\n"
+            f"{context_block}"
+            f"Text:\n{text}\n\n"
+            "Rewritten:"
+        )
+
+    def _build_batch_prompt(self, texts: list[str], contexts: list[str | None] | None = None) -> str:
+        """Build prompt for resolving references for multiple chunks."""
+        batch_prompt = (
+            "Resolve pronouns and implicit references in each chunk below by replacing them with explicit "
+            "entity names. Keep the meaning identical.\n"
+            "Rules:\n"
+            "  1. Output EXACTLY one resolved line per chunk.\n"
+            "  2. Use numbered lines: '1. ...', '2. ...', etc.\n"
+            "  3. Do not add explanations or extra text.\n\n"
+        )
+
+        if contexts is None:
+            contexts = [None] * len(texts)
+        for i, (text, context) in enumerate(zip(texts, contexts), 1):
+            batch_prompt += f"[Chunk {i}]\n"
+            if context and context.strip():
+                batch_prompt += f"Context: {self._trim_context(context)}\n"
+            batch_prompt += f"Text: {text}\n\n"
+
+        batch_prompt += "Resolved chunks (numbered lines):\n"
+        return batch_prompt
+
+    def _normalize_single_response(self, response: str, fallback: str) -> str:
+        if not response:
+            return fallback
+        lines = [line.strip() for line in response.splitlines() if line.strip()]
+        if not lines:
+            return fallback
+        cleaned_lines = [re.sub(r"^\s*\d+[.)]\s*", "", line).strip() for line in lines]
+        cleaned = " ".join([line for line in cleaned_lines if line])
+        return cleaned or fallback
+
+    def _parse_batch_response(self, response: str, expected_count: int) -> tuple[list[str | None] | None, list[int]]:
+        """Parse numbered batch output into a list aligned to expected_count."""
+        if not response or not response.strip():
+            return (None, [])
+
+        results: list[str | None] = [None] * expected_count
+        for line in response.splitlines():
+            match = re.match(r"^\s*(\d+)[.)]\s*(.+)$", line.strip())
+            if not match:
+                continue
+            idx = int(match.group(1)) - 1
+            if 0 <= idx < expected_count:
+                results[idx] = match.group(2).strip()
+
+        success_indices = [i for i, value in enumerate(results) if value]
+        if not success_indices:
+            return (None, [])
+        return (results, success_indices)
+
+    def _call_llm_with_prompt(self, messages: list[dict], apply_rate_limit: bool = True) -> str:
+        for attempt in range(1, self.max_retries + 1):
+            if apply_rate_limit:
+                self.rate_limiter.wait_if_needed()
+            try:
+                if self.client is None:
+                    return ""
+                resp = self.client.chat.complete(model=self.model, messages=messages)
+                content = resp.choices[0].message.content
+                return content.strip() if content else ""
+            except Exception as exc:
+                error_text = str(exc)
+                is_rate_limited = "429" in error_text or "rate" in error_text.lower()
+                if is_rate_limited and attempt < self.max_retries:
+                    time.sleep(2 ** (attempt - 1))
+                    continue
+                print(f"ReferenceResolver error (attempt {attempt}/{self.max_retries}): {exc}")
+                if attempt == self.max_retries:
+                    return ""
+        return ""
+
+    def _resolve_single_llm(self, text: str, context: str | None = None, apply_rate_limit: bool = True) -> str:
+        prompt = self._build_prompt(text, context)
+        raw = self._call_llm_with_prompt([{"role": "user", "content": prompt}], apply_rate_limit=apply_rate_limit)
+        return self._normalize_single_response(raw, text)
+
+    def _estimate_batch_tokens(self, texts: list[str]) -> int:
+        tokens = sum(len(text.split()) * 1.3 for text in texts)
+        tokens += len(texts) * 80
+        return int(tokens)
+
+    def _calculate_max_batch_size(
+        self,
+        texts: list[str],
+        context_window: int = 32000,
+        safety_buffer: int | None = None,
+    ) -> int:
+        if not texts:
+            return 1
+
+        available_tokens = context_window - (safety_buffer or 2000)
+        avg_chunk_tokens = self._estimate_batch_tokens(texts[:1])
+
+        max_batch = max(1, available_tokens // avg_chunk_tokens)
+        max_batch = min(max_batch, len(texts))
+
+        if safety_buffer is None:
+            dynamic_buffer = 500 + (max_batch * 200)
+            available_tokens = context_window - dynamic_buffer
+            max_batch = max(1, available_tokens // avg_chunk_tokens)
+            max_batch = min(max_batch, len(texts))
+
+        return max_batch
+
+    def _resolve_batch_llm(
+        self,
+        batch_texts: list[str],
+        batch_contexts: list[str | None] | None = None,
+        apply_rate_limit: bool = True,
+    ) -> list[str]:
+        if batch_contexts is None:
+            batch_contexts = [None] * len(batch_texts)
+
+        prompt = self._build_batch_prompt(batch_texts, batch_contexts)
+        raw = self._call_llm_with_prompt([{"role": "user", "content": prompt}], apply_rate_limit=apply_rate_limit)
+
+        if not raw:
+            return [self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit) for text, context in zip(batch_texts, batch_contexts)]
+
+        parsed, success_indices = self._parse_batch_response(raw, len(batch_texts))
+        if parsed is None:
+            return [self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit) for text, context in zip(batch_texts, batch_contexts)]
+
+        success_rate = len(success_indices) / len(batch_texts)
+        missing_indices = [i for i, value in enumerate(parsed) if not value]
+
+        if success_rate < 0.6:
+            return [self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit) for text, context in zip(batch_texts, batch_contexts)]
+
+        if missing_indices and success_rate < 0.8:
+            for idx in missing_indices:
+                parsed[idx] = self._resolve_single_llm(
+                    batch_texts[idx],
+                    batch_contexts[idx],
+                    apply_rate_limit=apply_rate_limit,
+                )
+
+        return [parsed[i] if parsed[i] else batch_texts[i] for i in range(len(batch_texts))]
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -138,6 +342,9 @@ class ReferenceResolver:
         """
         if not text or not text.strip():
             return text
+
+        if self.use_llm:
+            return self._resolve_single_llm(text, context)
 
         if not self._has_pronouns_or_references(text):
             return text
@@ -169,6 +376,10 @@ class ReferenceResolver:
         self,
         texts: list[str],
         contexts: list[str | None] | None = None,
+        *,
+        batch_size: int = 5,
+        use_parallel: bool = True,
+        max_workers: int = 5,
     ) -> list[str]:
         """Resolve pronouns and references in multiple texts via a single fastcoref call.
 
@@ -183,6 +394,70 @@ class ReferenceResolver:
         Returns:
             List of resolved texts, same length and order as input.
         """
+        if self.use_llm:
+            if contexts is None:
+                contexts = [None] * len(texts)
+            elif len(contexts) != len(texts):
+                raise ValueError(f"contexts length ({len(contexts)}) must match texts length ({len(texts)})")
+
+            if not texts:
+                return []
+
+            result_all: list[str] = [""] * len(texts)
+            batches: list[tuple[list[str], list[str | None], int]] = []
+
+            for batch_start in range(0, len(texts), batch_size):
+                batch_end = min(batch_start + batch_size, len(texts))
+                batch_texts = texts[batch_start:batch_end]
+                batch_contexts = contexts[batch_start:batch_end]
+
+                actual_batch_size = self._calculate_max_batch_size(batch_texts)
+                if actual_batch_size < len(batch_texts):
+                    resolved = self.resolve_references_batch(
+                        batch_texts,
+                        batch_contexts,
+                        batch_size=actual_batch_size,
+                        use_parallel=use_parallel,
+                        max_workers=max_workers,
+                    )
+                    for i, resolved_text in enumerate(resolved):
+                        result_all[batch_start + i] = resolved_text
+                    continue
+
+                batches.append((batch_texts, batch_contexts, batch_start))
+
+            if use_parallel and len(batches) > 1:
+                self.rate_limiter.wait_for_batch(len(batches))
+                with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                    future_to_batch = {
+                        executor.submit(
+                            self._resolve_batch_llm,
+                            batch_texts,
+                            batch_contexts,
+                            False,
+                        ): (batch_texts, batch_contexts, batch_start)
+                        for batch_texts, batch_contexts, batch_start in batches
+                    }
+                    for future in as_completed(future_to_batch):
+                        batch_texts, batch_contexts, batch_start = future_to_batch[future]
+                        try:
+                            resolved_batch = future.result()
+                        except Exception as exc:
+                            print(f"ReferenceResolver batch failed: {exc}")
+                            resolved_batch = [
+                                self._resolve_single_llm(text, context, apply_rate_limit=False)
+                                for text, context in zip(batch_texts, batch_contexts)
+                            ]
+                        for i, resolved_text in enumerate(resolved_batch):
+                            result_all[batch_start + i] = resolved_text
+            else:
+                for batch_texts, batch_contexts, batch_start in batches:
+                    resolved_batch = self._resolve_batch_llm(batch_texts, batch_contexts, True)
+                    for i, resolved_text in enumerate(resolved_batch):
+                        result_all[batch_start + i] = resolved_text
+
+            return result_all
+
         if not texts:
             return []
 

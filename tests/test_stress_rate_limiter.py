@@ -10,9 +10,9 @@ import time
 
 import pytest
 
-from src.utils.inference.rate_limiter import AdaptiveRateLimiter, RateLimiter
-from src.utils.inference.rate_limit_coordinator import RateLimitCoordinator
 from src.evaluation.batch_executor import BatchExecutor
+from src.utils.inference.rate_limit_coordinator import RateLimitCoordinator
+from src.utils.inference.rate_limiter import AdaptiveRateLimiter, RateLimiter
 
 
 class TestST1OrderingCorrectness:
@@ -127,9 +127,7 @@ class TestST5AdaptiveConvergence:
                 limiter.record_call_latency(0.2, success=True)
 
         final_rate = limiter.max_calls_per_second
-        assert min_rate <= final_rate < initial_rate, (
-            f"Expected rate in [{min_rate}, {initial_rate}), got {final_rate}"
-        )
+        assert min_rate <= final_rate < initial_rate, f"Expected rate in [{min_rate}, {initial_rate}), got {final_rate}"
 
 
 class TestST6NoDataLoss:

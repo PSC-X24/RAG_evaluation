@@ -142,22 +142,17 @@ class E2GraphRagsEvaluator:
         """Evaluate multiple query-answer pairs using LLM-as-judge metrics asynchronously."""
         if not (len(queries) == len(answers) == len(contexts_list)):
             raise ValueError(
-                f"Length mismatch: queries={len(queries)}, answers={len(answers)}, "
-                f"contexts_list={len(contexts_list)}"
+                f"Length mismatch: queries={len(queries)}, answers={len(answers)}, contexts_list={len(contexts_list)}"
             )
         if expected_answers is not None and len(expected_answers) != len(queries):
-            raise ValueError(
-                f"expected_answers length {len(expected_answers)} != queries {len(queries)}"
-            )
+            raise ValueError(f"expected_answers length {len(expected_answers)} != queries {len(queries)}")
         if len(queries) == 0:
             return []
 
         valid_mask = [a is not None for a in answers]
         n_none = valid_mask.count(False)
         if n_none:
-            logger.warning(
-                "evaluate_batch: skipping %d/%d questions with None answers", n_none, len(answers)
-            )
+            logger.warning("evaluate_batch: skipping %d/%d questions with None answers", n_none, len(answers))
 
         def _filter(lst):
             return [x for x, v in zip(lst, valid_mask) if v]
@@ -254,9 +249,7 @@ class E2GraphRagsEvaluator:
 
         def _score_one(query: str, answer: str, contexts: list[str]) -> float:
             self._faithfulness_limiter.wait_if_needed()
-            user_content = (
-                f"Question: {query}\n\nAnswer: {answer}\n\nContexts:\n" + "\n".join(contexts)
-            )
+            user_content = f"Question: {query}\n\nAnswer: {answer}\n\nContexts:\n" + "\n".join(contexts)
             messages = build_messages(_FAITHFULNESS_SYSTEM, user_content)
             try:
                 resp = self.llm.chat.complete(model=self.model, messages=messages)
@@ -280,9 +273,7 @@ class E2GraphRagsEvaluator:
         expected_answers: list[str | None] | None = None,
     ) -> list[dict[str, float]]:
         """Evaluate multiple query-answer pairs (sync wrapper)."""
-        return _run_coroutine(
-            self.evaluate_batch_async(queries, answers, contexts_list, expected_answers)
-        )
+        return _run_coroutine(self.evaluate_batch_async(queries, answers, contexts_list, expected_answers))
 
     async def async_evaluate_batch(
         self,
@@ -310,13 +301,7 @@ class E2GraphRagsEvaluator:
         return {
             "query": item.get("question", ""),
             "answer": item.get("answer", ""),
-            "context": "\n".join(
-                [
-                    fact[0]
-                    for facts in item.get("supporting_facts", [])
-                    for fact in facts
-                ]
-            ),
+            "context": "\n".join([fact[0] for facts in item.get("supporting_facts", []) for fact in facts]),
             "expected_answer": item.get("answer", ""),
         }
 
