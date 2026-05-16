@@ -301,17 +301,26 @@ class ReferenceResolver:
         raw = self._call_llm_with_prompt([{"role": "user", "content": prompt}], apply_rate_limit=apply_rate_limit)
 
         if not raw:
-            return [self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit) for text, context in zip(batch_texts, batch_contexts)]
+            return [
+                self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit)
+                for text, context in zip(batch_texts, batch_contexts)
+            ]
 
         parsed, success_indices = self._parse_batch_response(raw, len(batch_texts))
         if parsed is None:
-            return [self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit) for text, context in zip(batch_texts, batch_contexts)]
+            return [
+                self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit)
+                for text, context in zip(batch_texts, batch_contexts)
+            ]
 
         success_rate = len(success_indices) / len(batch_texts)
         missing_indices = [i for i, value in enumerate(parsed) if not value]
 
         if success_rate < 0.6:
-            return [self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit) for text, context in zip(batch_texts, batch_contexts)]
+            return [
+                self._resolve_single_llm(text, context, apply_rate_limit=apply_rate_limit)
+                for text, context in zip(batch_texts, batch_contexts)
+            ]
 
         if missing_indices and success_rate < 0.8:
             for idx in missing_indices:

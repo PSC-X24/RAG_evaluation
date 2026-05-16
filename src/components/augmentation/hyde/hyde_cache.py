@@ -1,5 +1,6 @@
 """HyDE query caching layer to reduce redundant LLM calls."""
 
+
 class HyDECache:
     """Cache for HyDE query variations to avoid redundant LLM calls.
 
