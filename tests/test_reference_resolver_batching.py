@@ -1,4 +1,4 @@
-"""Test to expose bugs in batching implementation."""
+"""Tests for the batching of the reference resolver."""
 
 from unittest.mock import patch
 

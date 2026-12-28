@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Comprehensive test for Phase 1: Critical Data Loss Bugs
+Check that no field is lost when answers are saved and loaded
 
 Tests:
 1. Content capture is working (Rule #3)
@@ -255,7 +255,7 @@ def test_dataset_answers_bulk():
 
 
 def run_all_tests():
-    """Run all Phase 1 tests."""
+    """Run all tests."""
     tests = [
         test_content_capture,
         test_backward_compatibility_without_content,
@@ -287,9 +287,9 @@ def run_all_tests():
     print(f"Passed: {passed}/{total}")
 
     if not failed_tests:
-        print("\n[SUCCESS] PHASE 1: All critical data loss bugs verified/fixed!")
+        print("\n[SUCCESS] All serialization tests passed!")
     else:
-        print(f"\n[FAIL] PHASE 1: {len(failed_tests)} test(s) failed: {failed_tests}")
+        print(f"\n[FAIL] {len(failed_tests)} test(s) failed: {failed_tests}")
 
     assert not failed_tests, f"Tests failed: {failed_tests}"
 

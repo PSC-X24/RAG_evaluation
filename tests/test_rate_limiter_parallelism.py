@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test Phase 0: Verify rate limiter changes enable true parallelism."""
+"""Check that the rate limiter allows true parallelism."""
 
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -10,7 +10,7 @@ from src.utils.inference.rate_limiter import RateLimiter
 def test_sequential_vs_batch():
     """Compare sequential wait_if_needed() vs batch wait_for_batch()."""
     print("=" * 70)
-    print("Phase 0: Rate Limiter Parallelism Test")
+    print("Rate Limiter Parallelism Test")
     print("=" * 70)
 
     # Test 1: Old behavior (sequential)
@@ -64,7 +64,7 @@ def test_sequential_vs_batch():
     print(f"Sequential time: {elapsed_old:.2f}s")
     print(f"Parallel time:   {elapsed_new:.2f}s")
     print(f"Speedup:         {speedup:.1f}x")
-    print(f"\n{'✓ PHASE 0 SUCCESS!' if speedup > 2 else '❌ PHASE 0 NEEDS WORK'}")
+    print(f"\n{'✓ SUCCESS!' if speedup > 2 else '❌ NEEDS WORK'}")
     print(f"Target: ~5x speedup. Achieved: {speedup:.1f}x")
 
 

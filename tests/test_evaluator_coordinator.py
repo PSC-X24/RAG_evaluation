@@ -1,4 +1,4 @@
-"""Integration tests for Phase 4: Evaluator migration to coordinator."""
+"""Integration tests between the evaluators and the rate limit coordinator."""
 
 import pytest
 
@@ -7,7 +7,7 @@ from src.evaluation.llm_as_judge import _evaluator_id, _get_coordinator
 from src.utils.inference import AdaptiveRateLimiter
 
 
-class TestPhase4EvaluatorIntegration:
+class TestEvaluatorIntegration:
     """Tests for evaluator integration with coordinator."""
 
     def test_llm_as_judge_registered_with_coordinator(self):

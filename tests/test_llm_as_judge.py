@@ -85,7 +85,7 @@ def test_stub_binary_score_warns() -> None:
         assert stub_binary_score("q", "a", []) == 1.0
 
 
-# ==================== Tests for Error Handling & Logging (Phase 2) ====================
+# ==================== Tests for Error Handling & Logging ====================
 
 
 def test_load_prompts_missing_file() -> None:
