@@ -1,4 +1,4 @@
-"""Phase 4: E2E integration tests for full RAG pipeline."""
+"""E2E integration tests for full RAG pipeline."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from src.evaluation.batch_executor import BatchExecutor
 from src.utils.inference.rate_limiter import RateLimiter
 
 
-class TestPhase4E2EIntegration(unittest.TestCase):
-    """Phase 4 E2E integration tests."""
+class TestE2EIntegration(unittest.TestCase):
+    """E2E integration tests."""
 
     def setUp(self):
         """Set up test fixtures."""

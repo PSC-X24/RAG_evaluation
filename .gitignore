@@ -10,15 +10,9 @@ env
 
 # Editors
 .vscode/
-.cursor/
 .DS_Store
 .github/
-.claude/
-.copilotignore
 config.example.yaml
-CLAUDE.md
-.claudeignore
-.claudeignores
 
 # Cache directories
 .cache/

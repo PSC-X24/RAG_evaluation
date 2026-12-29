@@ -1,4 +1,4 @@
-"""Tests for Phase 2: Batch executor latency tracking with coordinator."""
+"""Tests for batch executor latency tracking with coordinator."""
 
 import time
 
@@ -9,7 +9,7 @@ from src.utils.inference.rate_limit_coordinator import RateLimitCoordinator
 from src.utils.inference.rate_limiter import AdaptiveRateLimiter
 
 
-class TestPhase2LatencyTracking:
+class TestLatencyTracking:
     """Tests for latency tracking integration in batch executor."""
 
     def test_batch_executor_without_coordinator_backward_compatible(self):

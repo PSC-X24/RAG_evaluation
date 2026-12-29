@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Comprehensive tests for Phase 2: Batch Pattern Consolidation
+Comprehensive tests for the shared batch executor
 
 Verifies that:
 1. All 5 batch functions work correctly with BatchExecutor
@@ -199,7 +199,7 @@ if __name__ == "__main__":
     print(f"Passed: {passed}/{total}")
 
     if not failed:
-        print("\n[SUCCESS] Phase 2: All consolidation tests passed!")
+        print("\n[SUCCESS] All consolidation tests passed!")
     else:
-        print(f"\n[FAIL] Phase 2: {len(failed)} test(s) failed: {failed}")
+        print(f"\n[FAIL] {len(failed)} test(s) failed: {failed}")
         raise AssertionError(f"Tests failed: {failed}")

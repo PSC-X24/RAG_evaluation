@@ -1,4 +1,4 @@
-"""Phase 3: Performance tests for parallelism enablement and caching."""
+"""Performance tests for parallelism enablement and caching."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from src.utils.inference.rate_limiter import RateLimiter
 
 
-class TestPhase3Performance(unittest.TestCase):
-    """Phase 3 performance tests."""
+class TestPerformance(unittest.TestCase):
+    """Performance tests."""
 
     def test_parallelism_truly_enabled(self):
         """Test that parallelism actually works (tasks run concurrently).
